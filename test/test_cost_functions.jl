@@ -1070,12 +1070,11 @@ end
             IS.LinearCurve(0.0)),
     )
 
-    # A time-series-backed fuel cost is not a scalar
-    @test_throws ArgumentError IS.CostCurve(
-        IS.EnergyInputCurve(
-            IS.LinearCurve(5.0),
-            IS.NU, IS.CommodityUnits.MMBtu,
-            IS.get_time_series_key(ts_input_output_curve()),
-        ),
+    # A time-series-backed energy input cost is not a scalar
+    ts_cost_curve = IS.EnergyInputCurve(
+        IS.LinearCurve(5.0),
+        IS.NU, IS.CommodityUnits.MMBtu,
+        IS.TimeSeriesKey{IS.Deterministic{Float64}}(1),
     )
+    @test_throws r"time-series-backed energy_input_cost" IS.CostCurve(ts_cost_curve)
 end

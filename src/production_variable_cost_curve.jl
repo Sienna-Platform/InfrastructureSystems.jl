@@ -405,7 +405,8 @@ convert_power_units(
 # ── EnergyInputCurve → CostCurve ─────────────────────────────────────────────────────
 
 _scalar_energy_input_cost(energy_input_cost::Float64) = energy_input_cost
-_scalar_energy_input_cost(::TimeSeriesKey) = throw(
+# A time-series-backed cost leaves `energy_input_cost` empty and sets the series field.
+_scalar_energy_input_cost(::Nothing) = throw(
     ArgumentError(
         "cannot convert an EnergyInputCurve with a time-series-backed energy_input_cost to a CostCurve; " *
         "resolve the energy input cost for the timestep of interest first",
