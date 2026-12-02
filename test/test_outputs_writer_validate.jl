@@ -101,7 +101,7 @@ end
     end
     a = IS.open_outputs_reader(dir)
     @test_throws ArgumentError IS.validate_components(a, "model", data)
-    @test_throws "axis Compressor: labels have size (1, 0), expected (1, 76)" IS.validate_components(
+    @test_throws "axis \"Compressor\" labels have size (1, 0), expected (1, 76)" IS.validate_components(
         a, "model", data)
 end
 

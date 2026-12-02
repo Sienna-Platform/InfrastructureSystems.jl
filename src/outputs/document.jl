@@ -60,11 +60,32 @@ function _dataset_axes(model::OutputsModel, dataset::OutputDataset)
     return OutputAxis[_lookup_axis(by_name, model, name) for name in dataset.axes]
 end
 
+"""
+$(TYPEDSIGNATURES)
+
+Return the dataset of `model` with the key `(entry_type, component_type, meta)`. Throw
+`ArgumentError` when the model has no such dataset.
+"""
+function get_dataset(
+    model::OutputsModel,
+    entry_type::AbstractString,
+    component_type::AbstractString,
+    meta::AbstractString,
+)
+    return _find_dataset(model, (String(entry_type), String(component_type), String(meta)))
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Return the `OutputAxis` objects of `dataset` in storage order, the order of the document
+`axes`. `read_dataset` returns the axis names in Julia order, the reverse of this order.
+"""
+get_dataset_axes(model::OutputsModel, dataset::OutputDataset) =
+    _dataset_axes(model, dataset)
+
 # Size of the dataset in Julia order: the reverse of the document `axes`.
 _dataset_dims(axes::Vector{OutputAxis}) = reverse(Int[axis_length(axis) for axis in axes])
-
-_dataset_dims(model::OutputsModel, dataset::OutputDataset) =
-    _dataset_dims(_dataset_axes(model, dataset))
 
 function _find_table(doc::OutputsDocument, model_name::AbstractString, name::AbstractString)
     tables = _find_model(doc, model_name).tables

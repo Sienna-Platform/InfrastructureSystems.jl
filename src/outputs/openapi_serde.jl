@@ -20,10 +20,6 @@ const _WIRE_RUN_STATUS = Dict(
     )
 )
 
-# An optional wire field is a value, `ABSENT`, or `nothing`.
-_wire_optional(value::AbstractString) = value
-_wire_optional(::Union{OpenAPI.Runtime.Absent, Nothing}) = ""
-
 function _absent_if_empty(value)
     if isempty(value)
         return OpenAPI.Runtime.ABSENT
@@ -328,7 +324,7 @@ function from_openapi(
             column in axis.columns
         ],
         axis.length,
-        _wire_optional(axis.subset),
+        _string_or_empty(axis.subset),
     )
     _check_axis_group(model_name, result, axis.group)
     return result
@@ -345,7 +341,7 @@ function from_openapi(
     result = OutputDataset(
         string(dataset.container),
         dataset.entry_type,
-        _wire_optional(dataset.component_type),
+        _string_or_empty(dataset.component_type),
         dataset.meta,
         dataset.axes,
         string(dataset.dtype),

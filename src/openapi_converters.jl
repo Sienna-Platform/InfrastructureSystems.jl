@@ -48,9 +48,9 @@ to_openapi(geo::GeographicInfo, id::Int) =
 # `organization`/`dataset`/`url`/`version`/`confidence` are optional in the document
 # (unset decodes to `ABSENT`) but IS's own `DataSource` declares them as plain, defaulted
 # `String` fields, so both "unset" spellings normalize to `""`.
-_datasource_required_string(s::AbstractString) = s
-_datasource_required_string(::Nothing) = ""
-_datasource_required_string(::OpenAPI.Runtime.Absent) = ""
+_string_or_empty(s::AbstractString) = s
+_string_or_empty(::Nothing) = ""
+_string_or_empty(::OpenAPI.Runtime.Absent) = ""
 
 # `recorded_by`/`published_at` are nullable on both sides; only the document's extra
 # "unset" spelling needs folding into the one IS already accepts.
@@ -88,13 +88,13 @@ _datasource_extra(d::InfrastructureCoreOpenAPIModels.DataSourceExtra) =
 
 function from_openapi(po::InfrastructureCoreOpenAPIModels.DataSource)
     return DataSource(;
-        organization = _datasource_required_string(po.organization),
+        organization = _string_or_empty(po.organization),
         retrieved_at = _datasource_to_utc(po.retrieved_at),
-        dataset = _datasource_required_string(po.dataset),
-        url = _datasource_required_string(po.url),
-        version = _datasource_required_string(po.version),
+        dataset = _string_or_empty(po.dataset),
+        url = _string_or_empty(po.url),
+        version = _string_or_empty(po.version),
         published_at = _datasource_published_from(po.published_at),
-        confidence = _datasource_required_string(po.confidence),
+        confidence = _string_or_empty(po.confidence),
         recorded_by = _datasource_nullable(po.recorded_by),
         fields = _datasource_fields(po.fields),
         extra = _datasource_extra(po.extra),

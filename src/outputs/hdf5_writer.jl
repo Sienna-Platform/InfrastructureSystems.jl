@@ -95,8 +95,8 @@ function _check_axis_set(doc::OutputsDocument, axis_data)
 end
 
 function _check_axis_data(
-    model_name::String,
-    name::String,
+    model_name::AbstractString,
+    name::AbstractString,
     axis::ComponentAxis,
     data::AxisData,
 )
@@ -299,8 +299,6 @@ function _record(
     return w.datasets[record_key]
 end
 
-_convert_values(::Type{T}, values::AbstractArray) where {T} = convert(Array{T}, values)
-
 """
     write_execution!(w, model_name, key, values, execution_index)
 
@@ -330,7 +328,7 @@ function write_execution!(
     _check_values_size(model_name, key, values, Tuple(record.expected))
     idx = Any[Colon() for _ in 1:ndims(record.h5_dataset)]
     idx[record.exec_dim] = execution_index
-    record.h5_dataset[idx...] = _convert_values(record.storage_type, values)
+    record.h5_dataset[idx...] = convert(Array{record.storage_type}, values)
     record.written[execution_index] = true
     return
 end
@@ -350,7 +348,7 @@ function write_values!(
     _check_running(w)
     record = _record(w, model_name, key)
     _check_values_size(model_name, key, values, size(record.h5_dataset))
-    record.h5_dataset[axes(values)...] = _convert_values(record.storage_type, values)
+    record.h5_dataset[axes(values)...] = convert(Array{record.storage_type}, values)
     fill!(record.written, true)
     return
 end
@@ -385,7 +383,7 @@ function write_table!(
             )
         end
         w.file[string(table_group(model_name, table), "/", column.name)][:] =
-            _convert_values(_column_storage_type(column.dtype), v)
+            convert(Array{_column_storage_type(column.dtype)}, v)
     end
     push!(w.tables_written, (String(model_name), String(table_name)))
     return

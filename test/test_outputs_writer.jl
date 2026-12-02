@@ -51,7 +51,7 @@ function _all_values(m)
     vals = Dict()
     for entry in m.models, d in entry.datasets
         model = entry.name
-        dims = Tuple(IS._dataset_dims(entry, d))
+        dims = Tuple(IS._dataset_dims(IS._dataset_axes(entry, d)))
         vals[(model, IS.dataset_key(d)...)] =
             fill(_dtype_zero(Val(Symbol(d.dtype))), dims)
     end

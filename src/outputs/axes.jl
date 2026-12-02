@@ -136,14 +136,6 @@ function _check_unique(message::AbstractString, names)
     return
 end
 
-function _check_table(model_name::String, table::OutputTable)
-    _check_unique(
-        "model $model_name: table $(table.name) has a duplicate column name",
-        (column.name for column in table.columns),
-    )
-    return
-end
-
 # The schema requires the execution and horizon axes and forbids a time axis under the flag.
 function _check_realized_values(model_name::String, model::OutputsModel)
     if !model.supports_realized_values_post_calculation
@@ -184,14 +176,9 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
         (axis_name(axis) for axis in model.axes),
     )
     _check_realized_values(model_name, model)
-    seen = Set{Tuple{String, String, String}}()
     paths = Dict{String, Tuple{String, String, String}}()
     for dataset in model.datasets
         key = dataset_key(dataset)
-        if key in seen
-            throw(ArgumentError("model $model_name: duplicate dataset $key"))
-        end
-        push!(seen, key)
         _check_dataset(model_name, model, dataset)
         path = dataset_path(model_name, dataset)
         if haskey(paths, path)
@@ -208,7 +195,10 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
         (table.name for table in model.tables),
     )
     for table in model.tables
-        _check_table(model_name, table)
+        _check_unique(
+            "model $model_name: table $(table.name) has a duplicate column name",
+            (column.name for column in table.columns),
+        )
     end
     return
 end

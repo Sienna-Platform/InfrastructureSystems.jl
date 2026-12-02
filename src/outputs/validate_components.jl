@@ -18,14 +18,17 @@ function _resolve_id(data::SystemData, id::Int, model_name, name, j::Int)
     # Components and supplemental attributes share one id stream, so an id names one object.
     if haskey(data.component_ids, id)
         return get_component(data, id)
-    elseif any(d -> haskey(d, id), values(data.supplemental_attribute_manager.data))
-        return get_supplemental_attribute(data, id)
     end
-    throw(
-        ArgumentError(
-            "$(_column_where(model_name, name, j)): id $id is neither a component nor a supplemental attribute of the System",
-        ),
-    )
+    try
+        return get_supplemental_attribute(data, id)
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(
+            ArgumentError(
+                "$(_column_where(model_name, name, j)): id $id is neither a component nor a supplemental attribute of the System",
+            ),
+        )
+    end
 end
 
 _column_where(model_name, name, j) = "model $model_name axis $name column $j"
@@ -70,24 +73,7 @@ function _validate_axis(
     data::SystemData,
 )
     axis_data = _read_axis_data(f, model_name, name, axis)
-    expected = (length(axis.columns), axis_length(axis))
-    if size(axis_data.labels) != expected
-        throw(
-            ArgumentError(
-                "model $model_name axis $name: labels have size $(size(axis_data.labels)), expected $expected",
-            ),
-        )
-    end
-    if !any(column -> column.has_ids, axis.columns)
-        return
-    end
-    if size(axis_data.ids) != expected
-        throw(
-            ArgumentError(
-                "model $model_name axis $name: ids have size $(size(axis_data.ids)), expected $expected",
-            ),
-        )
-    end
+    _check_axis_data(model_name, name, axis, axis_data)
     for (j, column) in enumerate(axis.columns)
         if column.has_ids
             _check_column(model_name, name, j, axis_data.ids, axis_data.labels, data)

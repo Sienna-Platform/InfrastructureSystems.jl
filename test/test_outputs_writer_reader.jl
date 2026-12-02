@@ -57,6 +57,36 @@ end
     @test length(tbl.objective_value) == 7
 end
 
+@testset "outputs reader: get_model gives the model by name" begin
+    dir = _written_single_dir()
+    a = IS.open_outputs_reader(dir)
+    @test IS.get_name(IS.get_model(a, "model")) == "model"
+    @test_throws "model nope is not in the artifact at $dir" IS.get_model(a, "nope")
+end
+
+@testset "outputs reader: get_dataset gives the dataset by its key" begin
+    model = IS.get_model(IS.open_outputs_reader(_written_single_dir()), "model")
+    d = IS.get_dataset(
+        model,
+        "CompressorReserveVariable",
+        "CompressorReserve",
+        "Reserve_Up",
+    )
+    @test IS.dataset_key(d) ==
+          ("CompressorReserveVariable", "CompressorReserve", "Reserve_Up")
+    @test_throws ArgumentError IS.get_dataset(model, "FlowVariable", "Compressor", "x")
+end
+
+@testset "outputs reader: get_dataset_axes gives the axes in storage order" begin
+    a = IS.open_outputs_reader(_written_single_dir())
+    model = IS.get_model(a, "model")
+    d = IS.get_dataset(model, _KEY...)
+    axes = IS.get_dataset_axes(model, d)
+    @test axes == [IS.get_axis(a, "model", n) for n in IS.get_axis_names(d)]
+    _, names = IS.read_dataset(a, "model", "FlowVariable", "Compressor")
+    @test reverse(IS.axis_name.(axes)) == names
+end
+
 @testset "outputs reader: missing things" begin
     a = IS.open_outputs_reader(_written_single_dir())
     @test_throws ArgumentError IS.read_dataset(a, "model", "Nope", "Compressor")

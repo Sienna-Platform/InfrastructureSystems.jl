@@ -65,6 +65,21 @@ function list_tables(reader::OutputsReader, model_name::AbstractString)
     ]
 end
 
+"""
+$(TYPEDSIGNATURES)
+
+Return the `OutputsModel` with the name `name`. Throw `ArgumentError` when the artifact has
+no such model.
+"""
+function get_model(reader::OutputsReader, name::AbstractString)
+    models = reader.document.models
+    i = findfirst(model -> model.name == name, models)
+    if isnothing(i)
+        throw(ArgumentError("model $name is not in the artifact at $(reader.dir)"))
+    end
+    return models[i]
+end
+
 "Return the `OutputAxis` with the axis name `name` of the model `model_name`."
 function get_axis(
     reader::OutputsReader,
@@ -104,7 +119,7 @@ function _read_axis_data(
             ),
         )
     end
-    return AxisData(ids, read(g["labels"]), Dates.DateTime[])
+    return AxisData(ids, read(g["labels"]))
 end
 
 function _read_axis_data(
@@ -161,15 +176,7 @@ function _decoded_type(dtype::String)
     if dtype == "bool"
         return Bool
     end
-    return _DTYPES[dtype][1]
-end
-
-# The writer stores bool as UInt8.
-function _decode_column(dtype::String, v)
-    if dtype == "bool"
-        return Bool.(v)
-    end
-    return v
+    return _column_storage_type(dtype)
 end
 
 _decode(::Type{Bool}, v) = map(Bool, v)
@@ -298,7 +305,7 @@ function read_table(
     end
     return NamedTuple{Tuple(Symbol(column.name) for column in table.columns)}(
         Tuple(
-            _decode_column(column.dtype, v) for
+            _decode(_decoded_type(column.dtype), v) for
             (column, v) in zip(table.columns, column_values)
         ),
     )
