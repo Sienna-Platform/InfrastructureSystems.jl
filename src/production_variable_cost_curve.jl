@@ -99,7 +99,7 @@ $(TYPEDFIELDS)
 Representation of the variable operation cost of a power plant in terms of the energy it
 takes in, coupled with a conversion factor between that energy and currency. Composed of a
 [`ValueCurve`](@ref) that may represent input-output, incremental, or average rate data.
-`energy_input_type` says what the input is: [`EnergyInputType`](@ref)`.FUEL` (the default)
+`energy_input_type` says what the input is: `EnergyInputType.FUEL` (the default)
 for fuel the device burns, or `EnergyInputType.HEAT` for heat it receives, such as a steam
 turbine fed by a heat recovery steam generator.
 
@@ -125,7 +125,7 @@ struct EnergyInputCurve{T <: ValueCurve, U <: AbstractUnitSystem, Y <: Unitful.U
     "(default of 0) Additional proportional Variable Operation and Maintenance Cost in \$/(power_unit h)
     represented as a [`LinearCurve`](@ref)"
     vom_cost::LinearCurve
-    "(default `EnergyInputType.FUEL`) What the curve's input is, an [`EnergyInputType`](@ref)"
+    "(default `EnergyInputType.FUEL`) What the curve's input is, an `EnergyInputType`"
     energy_input_type::EnergyInputType.Value
 
     function EnergyInputCurve{T, U, Y}(
@@ -287,7 +287,7 @@ get_energy_input_cost_time_series(cost::EnergyInputCurve) =
     cost.energy_input_cost_time_series
 "Get the function for the energy input consumed at startup"
 get_startup_energy_input_offtake(cost::EnergyInputCurve) = cost.startup_energy_input_offtake
-"Get what the curve's input is, an [`EnergyInputType`](@ref): fuel the device burns or heat it receives"
+"Get what the curve's input is, an `EnergyInputType`: fuel the device burns or heat it receives"
 get_energy_input_type(cost::EnergyInputCurve) = cost.energy_input_type
 
 is_time_series_backed(::TimeSeriesKey) = true
