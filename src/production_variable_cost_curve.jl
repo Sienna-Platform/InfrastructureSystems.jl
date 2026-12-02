@@ -3,7 +3,7 @@ Supertype for production variable cost curve representations.
 
 A [`ValueCurveWithUnits`](@ref) that additionally carries a `vom_cost`.
 
-Concrete subtypes are [`CostCurve`](@ref) and [`FuelCurve`](@ref).
+Concrete subtypes are [`CostCurve`](@ref) and [`EnergyInputCurve`](@ref).
 """
 abstract type ProductionVariableCostCurve{
     T <: ValueCurve,
@@ -88,190 +88,215 @@ const AnyCostCurve{T} = CostCurve{T, U} where {U <: AbstractUnitSystem}
 $(TYPEDEF)
 $(TYPEDFIELDS)
 
-    FuelCurve(value_curve, fuel_units, fuel_cost)
-    FuelCurve(value_curve, fuel_units, fuel_cost_time_series)
-    FuelCurve(value_curve, fuel_units, fuel_cost, startup_fuel_offtake, vom_cost)
-    FuelCurve(value_curve, power_units, fuel_units, fuel_cost)
-    FuelCurve(value_curve, power_units, fuel_units, fuel_cost, startup_fuel_offtake, vom_cost)
-    FuelCurve(; value_curve, power_units, fuel_units, fuel_cost, fuel_cost_time_series, startup_fuel_offtake, vom_cost)
+    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost)
+    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost_time_series)
+    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost, startup_energy_input_offtake, vom_cost)
+    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost)
+    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, startup_energy_input_offtake, vom_cost)
+    EnergyInputCurve(; value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_time_series, startup_energy_input_offtake, vom_cost, energy_input_type)
 
-Representation of the variable operation cost of a power plant in terms of fuel, coupled
-with a conversion factor between fuel and currency. Composed of a [`ValueCurve`](@ref) that
-may represent input-output, incremental, or average rate data.
+Representation of the variable operation cost of a power plant in terms of the energy it
+takes in, coupled with a conversion factor between that energy and currency. Composed of a
+[`ValueCurve`](@ref) that may represent input-output, incremental, or average rate data.
+`energy_input_type` says what the input is: [`EnergyInputType`](@ref)`.FUEL` (the default)
+for fuel the device burns, or `EnergyInputType.HEAT` for heat it receives, such as a steam
+turbine fed by a heat recovery steam generator.
 
 The x-axis is power, stored on the basis given by the second type parameter
 `U <: AbstractUnitSystem`; `power_units` at construction is the singleton instance `U()`
-(default `NaturalUnit()`). The y-axis is fuel per hour, which has no basis: `fuel_units` names the fuel
-quantity (`u"MMBtu"`, `u"GJ"`, `u"L"`, ...) and has no default, since an unstated fuel unit
-is ambiguous. `fuel_cost` is currency per `fuel_units`.
-Exactly one of `fuel_cost` or `fuel_cost_time_series` must be provided.
+(default `NaturalUnit()`). The y-axis is energy input per hour, which has no basis:
+`energy_input_units` names the input quantity (`u"MMBtu"`, `u"GJ"`, `u"L"`, ...) and has no
+default, since an unstated unit is ambiguous. `energy_input_cost` is currency per
+`energy_input_units`. Exactly one of `energy_input_cost` or `energy_input_cost_time_series`
+must be provided.
 """
-struct FuelCurve{T <: ValueCurve, U <: AbstractUnitSystem, Y <: Unitful.Units} <:
+struct EnergyInputCurve{T <: ValueCurve, U <: AbstractUnitSystem, Y <: Unitful.Units} <:
        ProductionVariableCostCurve{T, U, Y}
     "The underlying `ValueCurve` representation of this `ProductionVariableCostCurve`"
     value_curve::T
-    "A fixed value for fuel cost; mutually exclusive with `fuel_cost_time_series`"
-    fuel_cost::Union{Nothing, Float64}
-    "The [`TimeSeriesKey`](@ref) to a fuel cost time series; mutually exclusive with `fuel_cost`"
-    fuel_cost_time_series::Union{Nothing, ScalarTimeSeriesKey}
-    "(default of 0) Fuel consumption at the unit startup proceedure. Additional cost to the startup costs and related only to the initial fuel required to start the unit.
+    "A fixed energy input cost; mutually exclusive with `energy_input_cost_time_series`"
+    energy_input_cost::Union{Nothing, Float64}
+    "The [`TimeSeriesKey`](@ref) to an energy input cost time series; mutually exclusive with `energy_input_cost`"
+    energy_input_cost_time_series::Union{Nothing, ScalarTimeSeriesKey}
+    "(default of 0) Energy input consumed at unit startup. Additional cost to the startup costs and related only to the initial energy input required to start the unit.
     represented as a [`LinearCurve`](@ref)"
-    startup_fuel_offtake::LinearCurve
+    startup_energy_input_offtake::LinearCurve
     "(default of 0) Additional proportional Variable Operation and Maintenance Cost in \$/(power_unit h)
     represented as a [`LinearCurve`](@ref)"
     vom_cost::LinearCurve
+    "(default `EnergyInputType.FUEL`) What the curve's input is, an [`EnergyInputType`](@ref)"
+    energy_input_type::EnergyInputType.Value
 
-    function FuelCurve{T, U, Y}(
+    function EnergyInputCurve{T, U, Y}(
         value_curve::T,
-        fuel_cost::Union{Nothing, Float64},
-        fuel_cost_time_series::Union{Nothing, TimeSeriesKey},
-        startup_fuel_offtake::LinearCurve,
+        energy_input_cost::Union{Nothing, Float64},
+        energy_input_cost_time_series::Union{Nothing, TimeSeriesKey},
+        startup_energy_input_offtake::LinearCurve,
         vom_cost::LinearCurve,
+        energy_input_type::EnergyInputType.Value,
     ) where {T, U, Y}
-        if isnothing(fuel_cost) == isnothing(fuel_cost_time_series)
+        if isnothing(energy_input_cost) == isnothing(energy_input_cost_time_series)
             throw(
                 ArgumentError(
-                    "FuelCurve requires exactly one of fuel_cost (fixed) or " *
-                    "fuel_cost_time_series (time-varying); got " *
-                    "fuel_cost=$fuel_cost, fuel_cost_time_series=$fuel_cost_time_series",
+                    "EnergyInputCurve requires exactly one of energy_input_cost (fixed) or " *
+                    "energy_input_cost_time_series (time-varying); got " *
+                    "energy_input_cost=$energy_input_cost, energy_input_cost_time_series=$energy_input_cost_time_series",
                 ),
             )
         end
-        return new{T, U, Y}(value_curve, fuel_cost, fuel_cost_time_series,
-            startup_fuel_offtake, vom_cost)
+        return new{T, U, Y}(value_curve, energy_input_cost, energy_input_cost_time_series,
+            startup_energy_input_offtake, vom_cost, energy_input_type)
     end
 end
 
-FuelCurve{T, U, Y}(;
+EnergyInputCurve{T, U, Y}(;
     value_curve::T,
-    fuel_cost::Union{Nothing, Float64} = nothing,
-    fuel_cost_time_series::Union{Nothing, TimeSeriesKey} = nothing,
-    startup_fuel_offtake::LinearCurve = LinearCurve(0.0),
+    energy_input_cost::Union{Nothing, Float64} = nothing,
+    energy_input_cost_time_series::Union{Nothing, TimeSeriesKey} = nothing,
+    startup_energy_input_offtake::LinearCurve = LinearCurve(0.0),
     vom_cost::LinearCurve = LinearCurve(0.0),
+    energy_input_type::EnergyInputType.Value = EnergyInputType.FUEL,
 ) where {T, U, Y} =
-    FuelCurve{T, U, Y}(value_curve, fuel_cost, fuel_cost_time_series,
-        startup_fuel_offtake, vom_cost)
+    EnergyInputCurve{T, U, Y}(value_curve, energy_input_cost, energy_input_cost_time_series,
+        startup_energy_input_offtake, vom_cost, energy_input_type)
 
-# The y-axis is fuel per hour; callers name the fuel quantity.
-_fuel_rate_type(fuel_units::Unitful.Units) = typeof(fuel_units / Unitful.hr)
+# The y-axis is energy input per hour; callers name the input quantity.
+_energy_input_rate_type(energy_input_units::Unitful.Units) =
+    typeof(energy_input_units / Unitful.hr)
 
-_normalize_fuel_cost(::Nothing) = nothing
-_normalize_fuel_cost(x::Real) = Float64(x)
+_normalize_energy_input_cost(::Nothing) = nothing
+_normalize_energy_input_cost(x::Real) = Float64(x)
 
-# Which field a positionally supplied fuel cost lands in: the fixed value and the
+# Which field a positionally supplied energy input cost lands in: the fixed value and the
 # time series key are separate fields, so the routing is dispatched, not branched.
-_fuel_cost_kwargs(fuel_cost::Real) = (; fuel_cost = _normalize_fuel_cost(fuel_cost))
-_fuel_cost_kwargs(fuel_cost::TimeSeriesKey) = (; fuel_cost_time_series = fuel_cost)
+_energy_input_cost_kwargs(energy_input_cost::Real) =
+    (; energy_input_cost = _normalize_energy_input_cost(energy_input_cost))
+_energy_input_cost_kwargs(energy_input_cost::TimeSeriesKey) =
+    (; energy_input_cost_time_series = energy_input_cost)
 
 # Outer constructors — mirror the CostCurve style
-FuelCurve(
+EnergyInputCurve(
     value_curve::T,
-    fuel_units::Unitful.Units,
-    fuel_cost::Union{Real, TimeSeriesKey},
-) where {T <: ValueCurve} = FuelCurve(value_curve, NaturalUnit(), fuel_units, fuel_cost)
+    energy_input_units::Unitful.Units,
+    energy_input_cost::Union{Real, TimeSeriesKey},
+) where {T <: ValueCurve} =
+    EnergyInputCurve(value_curve, NaturalUnit(), energy_input_units, energy_input_cost)
 
-FuelCurve(
+EnergyInputCurve(
     value_curve::T,
-    fuel_units::Unitful.Units,
-    fuel_cost::Union{Real, TimeSeriesKey},
-    startup_fuel_offtake::LinearCurve,
+    energy_input_units::Unitful.Units,
+    energy_input_cost::Union{Real, TimeSeriesKey},
+    startup_energy_input_offtake::LinearCurve,
     vom_cost::LinearCurve,
-) where {T <: ValueCurve} = FuelCurve(
-    value_curve, NaturalUnit(), fuel_units, fuel_cost, startup_fuel_offtake, vom_cost)
+) where {T <: ValueCurve} = EnergyInputCurve(
+    value_curve, NaturalUnit(), energy_input_units, energy_input_cost,
+    startup_energy_input_offtake, vom_cost)
 
-FuelCurve(
+EnergyInputCurve(
     value_curve::T,
     ::U,
-    fuel_units::Unitful.Units,
-    fuel_cost::Union{Real, TimeSeriesKey},
+    energy_input_units::Unitful.Units,
+    energy_input_cost::Union{Real, TimeSeriesKey},
 ) where {T <: ValueCurve, U <: AbstractUnitSystem} =
-    FuelCurve{T, U, _fuel_rate_type(fuel_units)}(;
+    EnergyInputCurve{T, U, _energy_input_rate_type(energy_input_units)}(;
         value_curve,
-        _fuel_cost_kwargs(fuel_cost)...,
+        _energy_input_cost_kwargs(energy_input_cost)...,
     )
 
-FuelCurve(
+EnergyInputCurve(
     value_curve::T,
     ::U,
-    fuel_units::Unitful.Units,
-    fuel_cost::Union{Real, TimeSeriesKey},
-    startup_fuel_offtake::LinearCurve,
+    energy_input_units::Unitful.Units,
+    energy_input_cost::Union{Real, TimeSeriesKey},
+    startup_energy_input_offtake::LinearCurve,
     vom_cost::LinearCurve,
 ) where {T <: ValueCurve, U <: AbstractUnitSystem} =
-    FuelCurve{T, U, _fuel_rate_type(fuel_units)}(;
+    EnergyInputCurve{T, U, _energy_input_rate_type(energy_input_units)}(;
         value_curve,
-        _fuel_cost_kwargs(fuel_cost)...,
-        startup_fuel_offtake,
+        _energy_input_cost_kwargs(energy_input_cost)...,
+        startup_energy_input_offtake,
         vom_cost,
     )
 
-function FuelCurve(;
+function EnergyInputCurve(;
     value_curve,
     power_units::AbstractUnitSystem = NaturalUnit(),
-    fuel_units::Unitful.Units,
-    fuel_cost::Union{Nothing, Real} = nothing,
-    fuel_cost_time_series::Union{Nothing, TimeSeriesKey} = nothing,
-    startup_fuel_offtake::LinearCurve = LinearCurve(0.0),
+    energy_input_units::Unitful.Units,
+    energy_input_cost::Union{Nothing, Real} = nothing,
+    energy_input_cost_time_series::Union{Nothing, TimeSeriesKey} = nothing,
+    startup_energy_input_offtake::LinearCurve = LinearCurve(0.0),
     vom_cost::LinearCurve = LinearCurve(0.0),
+    energy_input_type::EnergyInputType.Value = EnergyInputType.FUEL,
 )
-    return FuelCurve{
+    return EnergyInputCurve{
         typeof(value_curve),
         typeof(power_units),
-        _fuel_rate_type(fuel_units),
+        _energy_input_rate_type(energy_input_units),
     }(;
         value_curve,
-        fuel_cost = _normalize_fuel_cost(fuel_cost),
-        fuel_cost_time_series,
-        startup_fuel_offtake,
+        energy_input_cost = _normalize_energy_input_cost(energy_input_cost),
+        energy_input_cost_time_series,
+        startup_energy_input_offtake,
         vom_cost,
+        energy_input_type,
     )
 end
 
-# There is no `zero(::Type{FuelCurve})`: it would have to pick a fuel unit.
-"Get a `FuelCurve` representing zero fuel usage and zero fuel cost, preserving the units of `c`"
-Base.zero(c::FuelCurve{T, U}) where {T, U} =
-    FuelCurve(zero(ValueCurve), U(), get_fuel_units(c), 0.0)
+# There is no `zero(::Type{EnergyInputCurve})`: it would have to pick an input unit.
+"Get an `EnergyInputCurve` representing zero energy input and zero cost, preserving the units and input type of `c`"
+Base.zero(c::EnergyInputCurve{T, U}) where {T, U} = EnergyInputCurve(;
+    value_curve = zero(ValueCurve),
+    power_units = U(),
+    energy_input_units = get_energy_input_units(c),
+    energy_input_cost = 0.0,
+    energy_input_type = get_energy_input_type(c),
+)
 
-"Get the units of the fuel quantity, e.g. `u\"MMBtu\"`; `fuel_cost` is currency per one of these"
-get_fuel_units(c::FuelCurve) = get_y_units(c) * Unitful.hr
+"Get the units of the energy input quantity, e.g. `u\"MMBtu\"`; `energy_input_cost` is currency per one of these"
+get_energy_input_units(c::EnergyInputCurve) = get_y_units(c) * Unitful.hr
 
-_free_axis_units(curve::FuelCurve) = (; fuel_units = get_fuel_units(curve))
-_deserialize_curve_field(::Val{:fuel_units}, raw::AbstractString) = _parse_units(raw)
+_free_axis_units(curve::EnergyInputCurve) =
+    (; energy_input_units = get_energy_input_units(curve))
+_deserialize_curve_field(::Val{:energy_input_units}, raw::AbstractString) =
+    _parse_units(raw)
 
-"Get the fixed fuel cost, or `nothing` if it is time-series-backed"
-get_fuel_cost(cost::FuelCurve) = cost.fuel_cost
-"Get the fuel cost time series key, or `nothing` if it is a fixed value"
-get_fuel_cost_time_series(cost::FuelCurve) = cost.fuel_cost_time_series
-"Get the function for the fuel consumption at startup"
-get_startup_fuel_offtake(cost::FuelCurve) = cost.startup_fuel_offtake
+"Get the fixed energy input cost, or `nothing` if it is time-series-backed"
+get_energy_input_cost(cost::EnergyInputCurve) = cost.energy_input_cost
+"Get the energy input cost time series key, or `nothing` if it is a fixed value"
+get_energy_input_cost_time_series(cost::EnergyInputCurve) =
+    cost.energy_input_cost_time_series
+"Get the function for the energy input consumed at startup"
+get_startup_energy_input_offtake(cost::EnergyInputCurve) = cost.startup_energy_input_offtake
+"Get what the curve's input is, an [`EnergyInputType`](@ref): fuel the device burns or heat it receives"
+get_energy_input_type(cost::EnergyInputCurve) = cost.energy_input_type
 
 is_time_series_backed(::TimeSeriesKey) = true
 is_time_series_backed(::Union{Nothing, Float64}) = false
 "Check if the cost curve is backed by time series data"
 is_time_series_backed(cost::ProductionVariableCostCurve) =
     is_time_series_backed(get_value_curve(cost))
-# FuelCurve's fuel_cost and fuel_cost_time_series are orthogonal fields — check the value
-# curve and fuel_cost_time_series.
-is_time_series_backed(cost::FuelCurve) =
+# EnergyInputCurve's energy_input_cost and energy_input_cost_time_series are orthogonal fields — check the value
+# curve and energy_input_cost_time_series.
+is_time_series_backed(cost::EnergyInputCurve) =
     is_time_series_backed(get_value_curve(cost)) ||
-    !isnothing(get_fuel_cost_time_series(cost))
+    !isnothing(get_energy_input_cost_time_series(cost))
 
-# `get_time_series_key` is intentionally undefined for `FuelCurve`: its value curve and
-# `fuel_cost` are independently time-series-backed, so a single accessor would be
+# `get_time_series_key` is intentionally undefined for `EnergyInputCurve`: its value curve and
+# `energy_input_cost` are independently time-series-backed, so a single accessor would be
 # ambiguous. Callers resolve explicitly via `get_time_series_key(get_value_curve(c))` or
-# `get_fuel_cost_time_series(c)`. These throwing methods shadow the generic TS method above for every
-# `FuelCurve` (the second is needed to resolve dispatch ambiguity with that generic
+# `get_energy_input_cost_time_series(c)`. These throwing methods shadow the generic TS method above for every
+# `EnergyInputCurve` (the second is needed to resolve dispatch ambiguity with that generic
 # method when the value curve is TS-backed).
-_fuel_curve_no_ts_key() = throw(
+_energy_input_curve_no_ts_key() = throw(
     ArgumentError(
-        "get_time_series_key is not defined for FuelCurve; its value curve and fuel_cost " *
+        "get_time_series_key is not defined for EnergyInputCurve; its value curve and energy_input_cost " *
         "are independently time-series-backed — resolve explicitly via " *
-        "get_time_series_key(get_value_curve(c)) or get_fuel_cost_time_series(c)",
+        "get_time_series_key(get_value_curve(c)) or get_energy_input_cost_time_series(c)",
     ),
 )
-get_time_series_key(::FuelCurve) = _fuel_curve_no_ts_key()
-get_time_series_key(::FuelCurve{<:ValueCurve{<:TimeSeriesFunctionData}}) =
-    _fuel_curve_no_ts_key()
+get_time_series_key(::EnergyInputCurve) = _energy_input_curve_no_ts_key()
+get_time_series_key(::EnergyInputCurve{<:ValueCurve{<:TimeSeriesFunctionData}}) =
+    _energy_input_curve_no_ts_key()
 
 # ── Unit conversion ───────────────────────────────────────────────────────────
 # These families' y-axes (\$/h, MMBtu/h) have no per-unit base, so `y_ratio` is 1 and only
@@ -293,8 +318,8 @@ Sienna stack, `PowerSystems`, which resolves them per component from [`get_x_uni
 and [`get_y_units`](@ref) and provides the component-aware accessors on top of this). An
 axis with no per-unit base, like this family's y-axis, has a ratio of 1.
 
-The `fuel_cost` of a [`FuelCurve`](@ref) is in currency per unit of fuel and is left
-alone. Time-series-backed value curves cannot be rescaled and raise an `ArgumentError`.
+The `energy_input_cost` of an [`EnergyInputCurve`](@ref) is in currency per unit of energy input
+and is left alone. Time-series-backed value curves cannot be rescaled and raise an `ArgumentError`.
 """
 convert_power_units(
     curve::CostCurve{T, U},
@@ -311,33 +336,34 @@ convert_power_units(
 """
 $(TYPEDSIGNATURES)
 
-Convert a [`FuelCurve`](@ref) to the `to` unit system. Only the value curve and `vom_cost`
-are rescaled — both are functions of the production quantity on the x-axis.
+Convert an [`EnergyInputCurve`](@ref) to the `to` unit system. Only the value curve and
+`vom_cost` are rescaled — both are functions of the production quantity on the x-axis.
 
-`fuel_cost` is currency per unit of fuel, and `startup_fuel_offtake` is fuel consumed as a
-function of *downtime*: its x-axis is a duration and its y-axis is a fuel quantity, so a
-change of power units touches neither. Both carry over unchanged, as does a
-time-series-backed `fuel_cost_time_series`.
+`energy_input_cost` is currency per unit of energy input, and `startup_energy_input_offtake`
+is energy input consumed as a function of *downtime*: its x-axis is a duration and its y-axis
+is an energy quantity, so a change of power units touches neither. Both carry over unchanged,
+as do a time-series-backed `energy_input_cost_time_series` and the `energy_input_type`.
 """
 function convert_power_units(
-    curve::FuelCurve{T, U, Y},
+    curve::EnergyInputCurve{T, U, Y},
     to::V,
     x_ratio::Real,
     y_ratio::Real,
 ) where {T <: ValueCurve, U <: AbstractUnitSystem, Y, V <: AbstractUnitSystem}
-    # `startup_fuel_offtake` is fuel vs. downtime — neither axis is in power units.
+    # `startup_energy_input_offtake` is energy input vs. downtime — neither axis is in power units.
     value_curve = _convert_value_curve(curve, x_ratio, y_ratio)
-    # `fuel_cost` and `fuel_cost_time_series` are mutually exclusive, and neither is in
+    # `energy_input_cost` and `energy_input_cost_time_series` are mutually exclusive, and neither is in
     # power units. Forward both by keyword: the positional constructor takes only the
-    # fixed `fuel_cost`, so a time-series-backed curve would either fail to construct
-    # (`fuel_cost` is `nothing`) or silently lose its fuel-cost series.
-    return FuelCurve{typeof(value_curve), V, Y}(;
+    # fixed `energy_input_cost`, so a time-series-backed curve would either fail to construct
+    # (`energy_input_cost` is `nothing`) or silently lose its cost series.
+    return EnergyInputCurve{typeof(value_curve), V, Y}(;
         value_curve = value_curve,
-        fuel_cost = get_fuel_cost(curve),
-        fuel_cost_time_series = get_fuel_cost_time_series(curve),
-        startup_fuel_offtake = get_startup_fuel_offtake(curve),
-        # `vom_cost` is currency, so the fuel axis's `y_ratio` doesn't apply.
+        energy_input_cost = get_energy_input_cost(curve),
+        energy_input_cost_time_series = get_energy_input_cost_time_series(curve),
+        startup_energy_input_offtake = get_startup_energy_input_offtake(curve),
+        # `vom_cost` is currency, so the energy input axis's `y_ratio` doesn't apply.
         vom_cost = scale_x(get_vom_cost(curve), x_ratio),
+        energy_input_type = get_energy_input_type(curve),
     )
 end
 
@@ -350,30 +376,30 @@ convert_power_units(
     ::Real,
 ) where {T <: ValueCurve, U <: AbstractUnitSystem} = curve
 convert_power_units(
-    curve::FuelCurve{T, U},
+    curve::EnergyInputCurve{T, U},
     ::U,
     ::Real,
     ::Real,
 ) where {T <: ValueCurve, U <: AbstractUnitSystem} = curve
 
-# ── FuelCurve → CostCurve ─────────────────────────────────────────────────────
+# ── EnergyInputCurve → CostCurve ─────────────────────────────────────────────────────
 
-_scalar_fuel_cost(fuel_cost::Float64) = fuel_cost
-_scalar_fuel_cost(::TimeSeriesKey) = throw(
+_scalar_energy_input_cost(energy_input_cost::Float64) = energy_input_cost
+_scalar_energy_input_cost(::TimeSeriesKey) = throw(
     ArgumentError(
-        "cannot convert a FuelCurve with a time-series-backed fuel_cost to a CostCurve; " *
-        "resolve the fuel cost for the timestep of interest first",
+        "cannot convert an EnergyInputCurve with a time-series-backed energy_input_cost to a CostCurve; " *
+        "resolve the energy input cost for the timestep of interest first",
     ),
 )
 
-_check_no_startup_fuel(startup::LinearCurve) = _check_no_startup_fuel(
+_check_no_startup_energy_input(startup::LinearCurve) = _check_no_startup_energy_input(
     get_function_data(startup),
 )
-function _check_no_startup_fuel(fd::LinearFunctionData)
+function _check_no_startup_energy_input(fd::LinearFunctionData)
     (iszero(get_proportional_term(fd)) && iszero(get_constant_term(fd))) || throw(
         ArgumentError(
-            "cannot convert a FuelCurve with a nonzero startup_fuel_offtake to a " *
-            "CostCurve: a CostCurve has nowhere to record startup fuel, so the " *
+            "cannot convert an EnergyInputCurve with a nonzero startup_energy_input_offtake to a " *
+            "CostCurve: a CostCurve has nowhere to record startup energy input, so the " *
             "startup cost would be silently lost",
         ),
     )
@@ -383,50 +409,55 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Convert a [`FuelCurve`](@ref) with a scalar `fuel_cost` into the equivalent
-[`CostCurve`](@ref) by multiplying the value curve through by the fuel cost. The unit
+Convert an [`EnergyInputCurve`](@ref) with a scalar `energy_input_cost` into the equivalent
+[`CostCurve`](@ref) by multiplying the value curve through by the energy input cost. The unit
 system and the (already-in-currency) `vom_cost` carry over unchanged.
 
-Throws an `ArgumentError` if `fuel_cost` is a [`TimeSeriesKey`](@ref) rather than a
-scalar, or if `startup_fuel_offtake` is nonzero — a `CostCurve` cannot represent it.
+Throws an `ArgumentError` if `energy_input_cost` is a [`TimeSeriesKey`](@ref) rather than a
+scalar, or if `startup_energy_input_offtake` is nonzero — a `CostCurve` cannot represent it.
 """
-function CostCurve(curve::FuelCurve{T, U}) where {T, U}
-    fuel_cost = _scalar_fuel_cost(get_fuel_cost(curve))
-    _check_no_startup_fuel(get_startup_fuel_offtake(curve))
+function CostCurve(curve::EnergyInputCurve{T, U}) where {T, U}
+    energy_input_cost = _scalar_energy_input_cost(get_energy_input_cost(curve))
+    _check_no_startup_energy_input(get_startup_energy_input_offtake(curve))
     return CostCurve(
-        fuel_cost * get_value_curve(curve),
+        energy_input_cost * get_value_curve(curve),
         U(),
         get_vom_cost(curve),
     )
 end
 
 # ── Serialization ─────────────────────────────────────────────────────────────
-# Per-field deserializers for the FuelCurve-specific fields, keyed on the serialized
+# Per-field deserializers for the EnergyInputCurve-specific fields, keyed on the serialized
 # field name. The generic machinery (serialize, the unit-system marker mapping, and the
 # value_curve field) lives in value_curve_with_units.jl, shared with LossCurve.
 _deserialize_curve_field(::Val{:vom_cost}, raw) = deserialize(LinearCurve, raw)
-_deserialize_curve_field(::Val{:startup_fuel_offtake}, raw) = deserialize(LinearCurve, raw)
-_deserialize_curve_field(::Val{:fuel_cost}, raw) = _deserialize_fuel_cost(raw)
-_deserialize_curve_field(::Val{:fuel_cost_time_series}, raw) =
-    _deserialize_fuel_cost_time_series(raw)
+_deserialize_curve_field(::Val{:startup_energy_input_offtake}, raw) =
+    deserialize(LinearCurve, raw)
+_deserialize_curve_field(::Val{:energy_input_cost}, raw) =
+    _deserialize_energy_input_cost(raw)
+_deserialize_curve_field(::Val{:energy_input_cost_time_series}, raw) =
+    _deserialize_energy_input_cost_time_series(raw)
+_deserialize_curve_field(::Val{:energy_input_type}, raw::AbstractString) =
+    deserialize(EnergyInputType.Value, raw)
 
-_deserialize_fuel_cost(::Nothing) = nothing
-_deserialize_fuel_cost(raw::Real) = Float64(raw)
-_deserialize_fuel_cost(raw) =
+_deserialize_energy_input_cost(::Nothing) = nothing
+_deserialize_energy_input_cost(raw::Real) = Float64(raw)
+_deserialize_energy_input_cost(raw) =
     throw(
         ArgumentError(
-            "FuelCurve fuel_cost must be a number or nothing, got $(typeof(raw))",
+            "EnergyInputCurve energy_input_cost must be a number or nothing, got $(typeof(raw))",
         ),
     )
 
-_deserialize_fuel_cost_time_series(::Nothing) = nothing
+_deserialize_energy_input_cost_time_series(::Nothing) = nothing
 # A key is on the wire as its association id and its stored time series type, so
 # it rebuilds itself without the catalog that minted it.
-_deserialize_fuel_cost_time_series(raw::AbstractDict) = deserialize(TimeSeriesKey, raw)
-_deserialize_fuel_cost_time_series(raw) =
+_deserialize_energy_input_cost_time_series(raw::AbstractDict) =
+    deserialize(TimeSeriesKey, raw)
+_deserialize_energy_input_cost_time_series(raw) =
     throw(
         ArgumentError(
-            "FuelCurve fuel_cost_time_series must be a serialized time series key or " *
+            "EnergyInputCurve energy_input_cost_time_series must be a serialized time series key or " *
             "nothing, got $(typeof(raw))",
         ),
     )
@@ -441,10 +472,10 @@ function _show_compact(io::IO, ::MIME"text/plain", curve::CostCurve)
     print(io, replace(vc_printout, "\n" => "\n  "))
 end
 
-function _show_compact(io::IO, ::MIME"text/plain", curve::FuelCurve)
+function _show_compact(io::IO, ::MIME"text/plain", curve::EnergyInputCurve)
     print(
         io,
-        "$(nameof(typeof(curve))) with power_units $(get_power_units(curve)), fuel_units $(get_fuel_units(curve)), fuel_cost $(curve.fuel_cost), fuel_cost_time_series $(curve.fuel_cost_time_series), startup_fuel_offtake $(curve.startup_fuel_offtake), vom_cost $(curve.vom_cost), and value_curve:\n  ",
+        "$(nameof(typeof(curve))) with power_units $(get_power_units(curve)), energy_input_units $(get_energy_input_units(curve)), energy_input_cost $(curve.energy_input_cost), energy_input_cost_time_series $(curve.energy_input_cost_time_series), startup_energy_input_offtake $(curve.startup_energy_input_offtake), vom_cost $(curve.vom_cost), energy_input_type $(curve.energy_input_type), and value_curve:\n  ",
     )
     vc_printout = sprint(show, "text/plain", curve.value_curve; context = io)
     print(io, replace(vc_printout, "\n" => "\n  "))

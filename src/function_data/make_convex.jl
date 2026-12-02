@@ -243,7 +243,7 @@ produce a convex approximation.
 - `IncrementalCurve{PiecewiseStepData}`: Converts to IO curve, makes convex, converts back
 - `AverageRateCurve{PiecewiseStepData}`: Converts to IO curve, makes convex, converts back
 - `CostCurve`: Delegates to underlying ValueCurve, preserves all other fields
-- `FuelCurve`: Delegates to underlying ValueCurve, preserves all other fields
+- `EnergyInputCurve`: Delegates to underlying ValueCurve, preserves all other fields
 
 Note 1: `IncrementalCurve{LinearFunctionData}` and `AverageRateCurve{LinearFunctionData}` are
 intentionally NOT supported. These represent derivatives of quadratic functions and rarely
@@ -252,7 +252,7 @@ Note 2: `InputOutputCurve{LinearFunctionData}` is not supported because it never
 Note 3: `InputOutputCurve{QuadraticFunctionData}` is not supported given that it represents a significant change on the curve
 
 # Arguments
-- `curve`: The curve to transform (or `cost` for CostCurve/FuelCurve methods)
+- `curve`: The curve to transform (or `cost` for CostCurve/EnergyInputCurve methods)
 
 # Keyword Arguments
 - `weights::Symbol`: Weighting scheme for isotonic regression (default: `:length`)
@@ -414,7 +414,7 @@ function increasing_curve_convex_approximation(
     return AverageRateCurve(convex_io)
 end
 
-# ProductionVariableCostCurve methods (CostCurve, FuelCurve)
+# ProductionVariableCostCurve methods (CostCurve, EnergyInputCurve)
 # These delegate to the underlying ValueCurve and reconstruct the wrapper.
 """
     increasing_curve_convex_approximation(cost::CostCurve; kwargs...)
@@ -441,12 +441,12 @@ function increasing_curve_convex_approximation(
 end
 
 """
-    increasing_curve_convex_approximation(cost::FuelCurve; kwargs...)
+    increasing_curve_convex_approximation(cost::EnergyInputCurve; kwargs...)
 
-Delegates to underlying ValueCurve. Preserves `power_units`, `fuel_units`, `fuel_cost`, `startup_fuel_offtake`, `vom_cost`.
+Delegates to underlying ValueCurve. Preserves `power_units`, `energy_input_units`, `energy_input_cost`, `startup_energy_input_offtake`, `vom_cost`, `energy_input_type`.
 """
 function increasing_curve_convex_approximation(
-    cost::FuelCurve;
+    cost::EnergyInputCurve;
     weights::Symbol = :length,
     anchor::Symbol = :first,
     merge_colinear::Bool = true,
@@ -461,14 +461,15 @@ function increasing_curve_convex_approximation(
         device_name = device_name,
         negative_slope_atol = negative_slope_atol,
     )
-    return FuelCurve(;
+    return EnergyInputCurve(;
         value_curve = convex_vc,
         power_units = get_power_units(cost),
-        fuel_units = get_fuel_units(cost),
-        fuel_cost = cost.fuel_cost,
-        fuel_cost_time_series = cost.fuel_cost_time_series,
-        startup_fuel_offtake = cost.startup_fuel_offtake,
+        energy_input_units = get_energy_input_units(cost),
+        energy_input_cost = get_energy_input_cost(cost),
+        energy_input_cost_time_series = get_energy_input_cost_time_series(cost),
+        startup_energy_input_offtake = get_startup_energy_input_offtake(cost),
         vom_cost = get_vom_cost(cost),
+        energy_input_type = get_energy_input_type(cost),
     )
 end
 

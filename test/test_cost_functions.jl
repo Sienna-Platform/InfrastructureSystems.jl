@@ -264,9 +264,9 @@ end
     end
 end
 
-@testset "Test IS.CostCurve and IS.FuelCurve" begin
+@testset "Test IS.CostCurve and IS.EnergyInputCurve" begin
     cc = IS.CostCurve(IS.InputOutputCurve(IS.QuadraticFunctionData(1, 2, 3)))
-    fc = IS.FuelCurve(
+    fc = IS.EnergyInputCurve(
         IS.InputOutputCurve(IS.QuadraticFunctionData(1, 2, 3)),
         IS.CommodityUnits.MMBtu,
         4.0,
@@ -275,36 +275,36 @@ end
 
     @test IS.get_value_curve(cc) == IS.InputOutputCurve(IS.QuadraticFunctionData(1, 2, 3))
     @test IS.get_value_curve(fc) == IS.InputOutputCurve(IS.QuadraticFunctionData(1, 2, 3))
-    @test IS.get_fuel_cost(fc) == 4
+    @test IS.get_energy_input_cost(fc) == 4
 
     @test IS.serialize(cc) isa AbstractDict
     @test IS.serialize(fc) isa AbstractDict
     @test IS.deserialize(IS.CostCurve, IS.serialize(cc)) == cc
-    @test IS.deserialize(IS.FuelCurve, IS.serialize(fc)) == fc
+    @test IS.deserialize(IS.EnergyInputCurve, IS.serialize(fc)) == fc
 
-    # FuelCurve whose fuel_cost is a TimeSeriesKey must round-trip to the
+    # EnergyInputCurve whose energy_input_cost is a TimeSeriesKey must round-trip to the
     # concrete key subtype (regression: previously dispatched on the abstract
     # `TimeSeriesKey` and crashed in `fieldnames`).
     sys, (fuel_key,) = create_forecast_key_fixture("fuel_price")
-    fc_ts = IS.FuelCurve(
+    fc_ts = IS.EnergyInputCurve(
         IS.InputOutputCurve(IS.QuadraticFunctionData(1, 2, 3)), IS.CommodityUnits.MMBtu,
         fuel_key,
     )
-    @test IS.serialize(fc_ts)["fuel_cost_time_series"] == IS.serialize(fuel_key)
-    fc_ts_rt = IS.deserialize(IS.FuelCurve, IS.serialize(fc_ts))
+    @test IS.serialize(fc_ts)["energy_input_cost_time_series"] == IS.serialize(fuel_key)
+    fc_ts_rt = IS.deserialize(IS.EnergyInputCurve, IS.serialize(fc_ts))
     @test IS.compare_values(fc_ts_rt, fc_ts)
 
     @test zero(cc) == IS.CostCurve(IS.InputOutputCurve(IS.LinearFunctionData(0.0, 0.0)))
     @test zero(IS.CostCurve) ==
           IS.CostCurve(IS.InputOutputCurve(IS.LinearFunctionData(0.0, 0.0)))
     @test zero(fc) ==
-          IS.FuelCurve(
+          IS.EnergyInputCurve(
         IS.InputOutputCurve(IS.LinearFunctionData(0.0, 0.0)),
         IS.CommodityUnits.MMBtu,
         0.0,
     )
     # No fuel unit to pick for a zero built from the bare type
-    @test_throws MethodError zero(IS.FuelCurve)
+    @test_throws MethodError zero(IS.EnergyInputCurve)
 
     # repr and sprint(show, ...) must agree; the type parameter may or may not
     # be module-qualified depending on what's in scope, so check key content.
@@ -313,7 +313,7 @@ end
     @test occursin("QuadraticCurve(1.0, 2.0, 3.0)", repr(cc))
     @test occursin("LinearCurve(0.0, 0.0)", repr(cc))
     @test repr(fc) == sprint(show, fc)
-    @test occursin("FuelCurve", repr(fc))
+    @test occursin("EnergyInputCurve", repr(fc))
     @test occursin("QuadraticCurve(1.0, 2.0, 3.0)", repr(fc))
     @test occursin("4.0", repr(fc))
     @test sprint(show, "text/plain", cc) ==
@@ -321,11 +321,11 @@ end
           "CostCurve:\n  value_curve: QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0\n  vom_cost: LinearCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 0.0 x + 0.0\n  power_units: NU"
     @test sprint(show, "text/plain", fc) ==
           sprint(show, "text/plain", fc; context = :compact => false) ==
-          "FuelCurve:\n  value_curve: QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0\n  fuel_cost: 4.0\n  fuel_cost_time_series: nothing\n  startup_fuel_offtake: LinearCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 0.0 x + 0.0\n  vom_cost: LinearCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 0.0 x + 0.0\n  power_units: NU\n  fuel_units: MMBtu"
+          "EnergyInputCurve:\n  value_curve: QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0\n  energy_input_cost: 4.0\n  energy_input_cost_time_series: nothing\n  startup_energy_input_offtake: LinearCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 0.0 x + 0.0\n  vom_cost: LinearCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 0.0 x + 0.0\n  energy_input_type: EnergyInputType.FUEL = 0\n  power_units: NU\n  energy_input_units: MMBtu"
     @test sprint(show, "text/plain", cc; context = :compact => true) ==
           "CostCurve with power_units NU, vom_cost LinearCurve(0.0, 0.0), and value_curve:\n  QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0"
     @test sprint(show, "text/plain", fc; context = :compact => true) ==
-          "FuelCurve with power_units NU, fuel_units MMBtu, fuel_cost 4.0, fuel_cost_time_series nothing, startup_fuel_offtake LinearCurve(0.0, 0.0), vom_cost LinearCurve(0.0, 0.0), and value_curve:\n  QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0"
+          "EnergyInputCurve with power_units NU, energy_input_units MMBtu, energy_input_cost 4.0, energy_input_cost_time_series nothing, startup_energy_input_offtake LinearCurve(0.0, 0.0), vom_cost LinearCurve(0.0, 0.0), energy_input_type FUEL, and value_curve:\n  QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0"
 
     @test IS.get_power_units(cc) == IS.NaturalUnit()
     @test IS.get_power_units(fc) == IS.NaturalUnit()
@@ -333,7 +333,7 @@ end
         IS.CostCurve(zero(IS.InputOutputCurve), IS.SystemBaseUnit()),
     ) == IS.SystemBaseUnit()
     @test IS.get_power_units(
-        IS.FuelCurve(
+        IS.EnergyInputCurve(
             zero(IS.InputOutputCurve),
             IS.ComponentBaseUnit(),
             IS.CommodityUnits.MMBtu,
@@ -348,7 +348,7 @@ end
     ) ==
           IS.LinearCurve(1.0, 2.0)
     @test IS.get_vom_cost(
-        IS.FuelCurve(
+        IS.EnergyInputCurve(
             zero(IS.InputOutputCurve), IS.CommodityUnits.MMBtu,
             1.0,
             IS.LinearCurve(10.0, 7.0),
@@ -356,8 +356,8 @@ end
         ),
     ) ==
           IS.LinearCurve(3.0, 4.0)
-    @test IS.get_startup_fuel_offtake(
-        IS.FuelCurve(
+    @test IS.get_startup_energy_input_offtake(
+        IS.EnergyInputCurve(
             zero(IS.InputOutputCurve), IS.CommodityUnits.MMBtu,
             1.0,
             IS.LinearCurve(10.0, 7.0),
@@ -367,7 +367,7 @@ end
           IS.LinearCurve(10.0, 7.0)
 end
 
-@testset "is_time_series_backed for CostCurve and FuelCurve" begin
+@testset "is_time_series_backed for CostCurve and EnergyInputCurve" begin
     # A key names one stored series, so its element type is fixed: a
     # `TimeSeriesFunctionData{T}` can only wrap a key of `T` values.
     quad_key = IS.TimeSeriesKey{IS.Deterministic{IS.QuadraticFunctionData}}(1)
@@ -385,67 +385,72 @@ end
     @test IS.is_time_series_backed(IS.CostCurve(static_vc)) == false
     @test IS.is_time_series_backed(IS.CostCurve(ts_vc)) == true
 
-    # FuelCurve 2x2: fuel_cost ∈ {Float64, TimeSeriesKey} × value_curve ∈ {static, time-varying}
-    @test IS.is_time_series_backed(IS.FuelCurve(static_vc, IS.CommodityUnits.MMBtu, 4.0)) ==
+    # EnergyInputCurve 2x2: energy_input_cost ∈ {Float64, TimeSeriesKey} × value_curve ∈ {static, time-varying}
+    @test IS.is_time_series_backed(
+        IS.EnergyInputCurve(static_vc, IS.CommodityUnits.MMBtu, 4.0),
+    ) ==
           false
-    @test IS.is_time_series_backed(IS.FuelCurve(ts_vc, IS.CommodityUnits.MMBtu, 4.0)) ==
+    @test IS.is_time_series_backed(
+        IS.EnergyInputCurve(ts_vc, IS.CommodityUnits.MMBtu, 4.0),
+    ) ==
           true
     @test IS.is_time_series_backed(
-        IS.FuelCurve(static_vc, IS.CommodityUnits.MMBtu, forecast_key),
+        IS.EnergyInputCurve(static_vc, IS.CommodityUnits.MMBtu, forecast_key),
     ) == true
     @test IS.is_time_series_backed(
-        IS.FuelCurve(ts_vc, IS.CommodityUnits.MMBtu, forecast_key),
+        IS.EnergyInputCurve(ts_vc, IS.CommodityUnits.MMBtu, forecast_key),
     ) == true
 
     # CostCurve with TS value curve → returns the value-curve key
     @test IS.get_time_series_key(IS.CostCurve(ts_vc)) ===
           IS.get_time_series_key(ts_vc)
 
-    # get_time_series_key is intentionally undefined for FuelCurve (its value curve and
-    # fuel_cost are independently TS-backed). Callers resolve explicitly via
-    # get_time_series_key(get_value_curve(c)) or get_fuel_cost(c); the accessor itself
-    # throws an ArgumentError for every FuelCurve combination.
+    # get_time_series_key is intentionally undefined for EnergyInputCurve (its value curve and
+    # energy_input_cost are independently TS-backed). Callers resolve explicitly via
+    # get_time_series_key(get_value_curve(c)) or get_energy_input_cost(c); the accessor itself
+    # throws an ArgumentError for every EnergyInputCurve combination.
     @test_throws ArgumentError IS.get_time_series_key(
-        IS.FuelCurve(ts_vc, IS.CommodityUnits.MMBtu, 4.0),
+        IS.EnergyInputCurve(ts_vc, IS.CommodityUnits.MMBtu, 4.0),
     )
     @test_throws ArgumentError IS.get_time_series_key(
-        IS.FuelCurve(static_vc, IS.CommodityUnits.MMBtu, forecast_key),
+        IS.EnergyInputCurve(static_vc, IS.CommodityUnits.MMBtu, forecast_key),
     )
     @test_throws ArgumentError IS.get_time_series_key(
-        IS.FuelCurve(ts_vc, IS.CommodityUnits.MMBtu, forecast_key),
+        IS.EnergyInputCurve(ts_vc, IS.CommodityUnits.MMBtu, forecast_key),
     )
 end
 
 @testset "get_time_series_key fallback for non-TS-backed curves (PVC-E)" begin
     # Previously CostCurve gave a bare MethodError; now a clear ArgumentError
     @test_throws ArgumentError IS.get_time_series_key(IS.CostCurve(IS.LinearCurve(5.0)))
-    # FuelCurve static value_curve + Float64 fuel_cost — previously also a MethodError
+    # EnergyInputCurve static value_curve + Float64 energy_input_cost — previously also a MethodError
     @test_throws ArgumentError IS.get_time_series_key(
-        IS.FuelCurve(IS.LinearCurve(5.0), IS.CommodityUnits.MMBtu, 4.0),
+        IS.EnergyInputCurve(IS.LinearCurve(5.0), IS.CommodityUnits.MMBtu, 4.0),
     )
 end
 
-@testset "FuelCurve fuel_cost / fuel_cost_time_series are mutually exclusive" begin
+@testset "EnergyInputCurve energy_input_cost / energy_input_cost_time_series are mutually exclusive" begin
     vc = IS.InputOutputCurve(IS.QuadraticFunctionData(1.0, 2.0, 3.0))
     sys, (key,) = create_forecast_key_fixture("fuel_price")
 
     # Float form
-    fc_float = IS.FuelCurve(vc, IS.CommodityUnits.MMBtu, 3.0)
-    @test IS.get_fuel_cost(fc_float) == 3.0
-    @test IS.get_fuel_cost_time_series(fc_float) === nothing
+    fc_float = IS.EnergyInputCurve(vc, IS.CommodityUnits.MMBtu, 3.0)
+    @test IS.get_energy_input_cost(fc_float) == 3.0
+    @test IS.get_energy_input_cost_time_series(fc_float) === nothing
     @test IS.is_time_series_backed(fc_float) == false
 
     # Time-series form
-    fc_ts = IS.FuelCurve(vc, IS.CommodityUnits.MMBtu, key)
-    @test IS.get_fuel_cost(fc_ts) === nothing
-    @test IS.get_fuel_cost_time_series(fc_ts) == key
+    fc_ts = IS.EnergyInputCurve(vc, IS.CommodityUnits.MMBtu, key)
+    @test IS.get_energy_input_cost(fc_ts) === nothing
+    @test IS.get_energy_input_cost_time_series(fc_ts) == key
     @test IS.is_time_series_backed(fc_ts) == true
 
     # Both set: rejected by the inner constructor
-    @test_throws ArgumentError IS.FuelCurve(; fuel_units = IS.CommodityUnits.MMBtu,
+    @test_throws ArgumentError IS.EnergyInputCurve(;
+        energy_input_units = IS.CommodityUnits.MMBtu,
         value_curve = vc,
-        fuel_cost = 3.0,
-        fuel_cost_time_series = key,
+        energy_input_cost = 3.0,
+        energy_input_cost_time_series = key,
     )
 
     # A scalar field takes a closed union of concrete key types, so it is stored
@@ -458,7 +463,7 @@ end
         IS.TimeSeriesKey{IS.SingleTimeSeries{IS.PiecewiseStepData}}(1),
     )
         err = try
-            IS.FuelCurve(vc, IS.CommodityUnits.MMBtu, wrong)
+            IS.EnergyInputCurve(vc, IS.CommodityUnits.MMBtu, wrong)
             nothing
         catch e
             e
@@ -466,20 +471,20 @@ end
         @test err isa ArgumentError
         @test occursin("scalar time series field", sprint(showerror, err))
     end
-    @test isconcretetype(typeof(IS.get_fuel_cost_time_series(fc_ts)))
+    @test isconcretetype(typeof(IS.get_energy_input_cost_time_series(fc_ts)))
 
     # Neither set: rejected by the inner constructor
-    @test_throws ArgumentError IS.FuelCurve(;
-        fuel_units = IS.CommodityUnits.MMBtu,
+    @test_throws ArgumentError IS.EnergyInputCurve(;
+        energy_input_units = IS.CommodityUnits.MMBtu,
         value_curve = vc,
     )
 
     # Serialization round-trip of the float form
-    @test IS.deserialize(IS.FuelCurve, IS.serialize(fc_float)) == fc_float
+    @test IS.deserialize(IS.EnergyInputCurve, IS.serialize(fc_float)) == fc_float
 
     # The key-form round trip resolves the serialized association id against the store
     # that minted it.
-    fc_ts_rt = IS.deserialize(IS.FuelCurve, IS.serialize(fc_ts))
+    fc_ts_rt = IS.deserialize(IS.EnergyInputCurve, IS.serialize(fc_ts))
     @test IS.compare_values(fc_ts_rt, fc_ts)
 end
 
@@ -494,7 +499,7 @@ end
     @test_throws MethodError IS.AverageRateCurve(pwl_fd, 0.0)
 end
 
-@testset "CostCurve/FuelCurve serialize round-trip all unit systems" begin
+@testset "CostCurve/EnergyInputCurve serialize round-trip all unit systems" begin
     vc = IS.InputOutputCurve(IS.QuadraticFunctionData(1.0, 2.0, 3.0))
     for U in (IS.NaturalUnit(), IS.SystemBaseUnit(), IS.ComponentBaseUnit())
         cc = IS.CostCurve(vc, U)
@@ -502,11 +507,43 @@ end
         @test cc_rt == cc
         @test IS.get_power_units(cc_rt) == U
 
-        fc = IS.FuelCurve(vc, U, IS.CommodityUnits.MMBtu, 5.0)
-        fc_rt = IS.deserialize(IS.FuelCurve, IS.serialize(fc))
+        fc = IS.EnergyInputCurve(vc, U, IS.CommodityUnits.MMBtu, 5.0)
+        fc_rt = IS.deserialize(IS.EnergyInputCurve, IS.serialize(fc))
         @test fc_rt == fc
         @test IS.get_power_units(fc_rt) == U
     end
+end
+
+@testset "EnergyInputCurve energy_input_type" begin
+    vc = IS.InputOutputCurve(IS.LinearFunctionData(7.0, 1.0))
+    mmbtu = IS.CommodityUnits.MMBtu
+    @test IS.get_energy_input_type(IS.EnergyInputCurve(vc, mmbtu, 3.0)) ==
+          IS.EnergyInputType.FUEL
+    heat = IS.EnergyInputCurve(;
+        value_curve = vc,
+        power_units = IS.SystemBaseUnit(),
+        energy_input_units = mmbtu,
+        energy_input_cost = 0.0,
+        energy_input_type = IS.EnergyInputType.HEAT,
+    )
+    @test IS.get_energy_input_type(heat) == IS.EnergyInputType.HEAT
+    @test heat != IS.EnergyInputCurve(vc, IS.SystemBaseUnit(), mmbtu, 0.0)
+
+    data = IS.serialize(heat)
+    @test data["energy_input_type"] == "HEAT"
+    @test IS.deserialize(IS.EnergyInputCurve, data) == heat
+    # A document without the key reads as fuel.
+    delete!(data, "energy_input_type")
+    @test IS.get_energy_input_type(IS.deserialize(IS.EnergyInputCurve, data)) ==
+          IS.EnergyInputType.FUEL
+    @test_throws ArgumentError IS.deserialize(
+        IS.EnergyInputCurve,
+        merge(IS.serialize(heat), Dict("energy_input_type" => "STEAM")),
+    )
+
+    @test IS.get_energy_input_type(zero(heat)) == IS.EnergyInputType.HEAT
+    converted = IS.convert_power_units(heat, IS.NaturalUnit(), 100.0, 1.0)
+    @test IS.get_energy_input_type(converted) == IS.EnergyInputType.HEAT
 end
 
 @testset "unit-system string decode" begin
@@ -521,17 +558,19 @@ end
 
 @testset "zero preserves unit system (PVC-002)" begin
     vc = IS.InputOutputCurve(IS.LinearFunctionData(1.0, 1.0))
-    # Full 6-combo matrix: 3 unit systems × {CostCurve, FuelCurve}
+    # Full 6-combo matrix: 3 unit systems × {CostCurve, EnergyInputCurve}
     for U in (IS.NaturalUnit(), IS.SystemBaseUnit(), IS.ComponentBaseUnit())
         c = IS.CostCurve(vc, U)
         @test IS.get_power_units(zero(c)) == U
-        f = IS.FuelCurve(vc, U, IS.CommodityUnits.MMBtu, 3.0)
+        f = IS.EnergyInputCurve(vc, U, IS.CommodityUnits.MMBtu, 3.0)
         @test IS.get_power_units(zero(f)) == U
     end
     # Type-form behavior unchanged: always NaturalUnit
     @test IS.get_power_units(zero(IS.CostCurve)) == IS.NaturalUnit()
     # zero keeps the fuel unit too
-    @test IS.get_fuel_units(zero(IS.FuelCurve(vc, IS.CommodityUnits.MMBtu, 3.0))) ==
+    @test IS.get_energy_input_units(
+        zero(IS.EnergyInputCurve(vc, IS.CommodityUnits.MMBtu, 3.0)),
+    ) ==
           IS.CommodityUnits.MMBtu
 end
 
@@ -554,7 +593,7 @@ end
     end
     # Distinct types with identical fields must not collide either
     @test hash(IS.CostCurve(vc, IS.NaturalUnit())) !=
-          hash(IS.FuelCurve(vc, IS.CommodityUnits.MMBtu, 1.0))
+          hash(IS.EnergyInputCurve(vc, IS.CommodityUnits.MMBtu, 1.0))
     @test hash(IS.IncrementalCurve(IS.LinearFunctionData(1.0, 1.0), 1.0)) !=
           hash(IS.AverageRateCurve(IS.LinearFunctionData(1.0, 1.0), 1.0))
 end
@@ -614,10 +653,10 @@ end
     cc = IS.CostCurve(vc, IS.NU)
     @test IS.get_x_units(cc) == MW
     @test IS.get_y_units(cc) == IS.CommodityUnits.USD / Unitful.hr
-    fc = IS.FuelCurve(vc, IS.NU, MMBtu, 1.0)
+    fc = IS.EnergyInputCurve(vc, IS.NU, MMBtu, 1.0)
     @test IS.get_x_units(fc) == MW
     @test IS.get_y_units(fc) == MMBtu / Unitful.hr
-    @test IS.get_fuel_units(fc) == MMBtu
+    @test IS.get_energy_input_units(fc) == MMBtu
     # The loss is power; what drives it defaults to power flow
     lc = IS.LossCurve(vc, IS.NU)
     @test (IS.get_x_units(lc), IS.get_y_units(lc)) == (MW, MW)
@@ -627,14 +666,14 @@ end
     # The axes are type parameters, so curves differing only in them are distinct
     @test lc_i != lc
     @test hash(lc_i) != hash(lc)
-    @test IS.FuelCurve(vc, IS.NU, Unitful.GJ, 1.0) != fc
+    @test IS.EnergyInputCurve(vc, IS.NU, Unitful.GJ, 1.0) != fc
     # ...but still `isa` the family and its `Any*` alias
     @test lc_i isa IS.LossCurve{IS.LinearCurve, IS.NaturalUnit}
     @test lc_i isa IS.AnyLossCurve{IS.LinearCurve}
     # The fuel unit names a quantity; any Unitful unit works, and round-trips
     for fuel in (MMBtu, Unitful.GJ, Unitful.L, Unitful.m^3)
-        f = IS.FuelCurve(vc, IS.NU, fuel, 1.0)
-        @test IS.deserialize(IS.FuelCurve, IS.serialize(f)) == f
+        f = IS.EnergyInputCurve(vc, IS.NU, fuel, 1.0)
+        @test IS.deserialize(IS.EnergyInputCurve, IS.serialize(f)) == f
     end
     @test IS.serialize(lc_i)["x_units"] == "kA"
     @test IS.deserialize(IS.LossCurve, IS.serialize(lc_i)) == lc_i
@@ -648,9 +687,12 @@ end
         IS.serialize(lc),
     )
     # An unstated fuel unit is ambiguous
-    @test_throws UndefKeywordError IS.FuelCurve(; value_curve = vc, fuel_cost = 1.0)
+    @test_throws UndefKeywordError IS.EnergyInputCurve(;
+        value_curve = vc,
+        energy_input_cost = 1.0,
+    )
     # Axis units derived from an argument's value still infer to a concrete type
-    @inferred IS.FuelCurve(vc, IS.NU, MMBtu, 1.0)
+    @inferred IS.EnergyInputCurve(vc, IS.NU, MMBtu, 1.0)
     @inferred IS.LossCurve(vc, IS.NU, kA)
 end
 
@@ -757,7 +799,7 @@ end
         IS.LossCurve(IS.LinearCurve(0.05, 2.0), IS.NaturalUnit()),
         IS.LossCurve(IS.QuadraticCurve(0.01, 0.05, 2.0), IS.NaturalUnit()),
         IS.CostCurve(IS.LinearCurve(30.0, 100.0), IS.NaturalUnit()),
-        IS.FuelCurve(
+        IS.EnergyInputCurve(
             IS.LinearCurve(10.0, 5.0),
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
@@ -789,14 +831,14 @@ end
     end
 end
 
-@testset "FuelCurve deserialize garbage fuel_cost (PVC-003)" begin
-    fc_example = IS.FuelCurve(
+@testset "EnergyInputCurve deserialize garbage energy_input_cost (PVC-003)" begin
+    fc_example = IS.EnergyInputCurve(
         IS.InputOutputCurve(IS.LinearFunctionData(1.0, 0.0)),
         IS.CommodityUnits.MMBtu,
         2.5,
     )
-    bad_dict = merge(IS.serialize(fc_example), Dict("fuel_cost" => "oops"))
-    @test_throws ArgumentError IS.deserialize(IS.FuelCurve, bad_dict)
+    bad_dict = merge(IS.serialize(fc_example), Dict("energy_input_cost" => "oops"))
+    @test_throws ArgumentError IS.deserialize(IS.EnergyInputCurve, bad_dict)
 end
 
 @testset "Test InputOutputCurve evaluation" begin
@@ -886,7 +928,7 @@ end
     @test_throws ArgumentError 2.0 * ts_vc
 end
 
-@testset "convert_power_units for CostCurve and FuelCurve" begin
+@testset "convert_power_units for CostCurve and EnergyInputCurve" begin
     sb, db = 100.0, 50.0
     # The cost of producing a given *physical* quantity must not change with the units
     # it is expressed in: x_NU MW == x_NU/sb system-base pu == x_NU/db component-base pu.
@@ -927,8 +969,8 @@ end
     @test IS.get_y_coords(IS.get_function_data(pw_su)) ≈ [1000.0, 2000.0]
     @test IS.get_initial_input(pw_su) == IS.get_initial_input(pw)
 
-    # FuelCurve: fuel_cost is currency per unit of fuel and is unit-system agnostic
-    fc = IS.FuelCurve(
+    # EnergyInputCurve: energy_input_cost is currency per unit of fuel and is unit-system agnostic
+    fc = IS.EnergyInputCurve(
         IS.QuadraticCurve(2.0, 3.0, 4.0),
         IS.NU, IS.CommodityUnits.MMBtu,
         12.5,
@@ -936,29 +978,30 @@ end
         IS.LinearCurve(7.0),
     )
     fc_su = _convert(fc, IS.SU, sb, db)
-    @test fc_su isa IS.FuelCurve
+    @test fc_su isa IS.EnergyInputCurve
     @test IS.get_power_units(fc_su) == IS.SU
-    @test IS.get_fuel_cost(fc_su) == 12.5
+    @test IS.get_energy_input_cost(fc_su) == 12.5
     for mw in (10.0, 55.0)
         @test IS.get_value_curve(fc_su)(mw / sb) ≈ IS.get_value_curve(fc)(mw)
         @test IS.get_vom_cost(fc_su)(mw / sb) ≈ IS.get_vom_cost(fc)(mw)
     end
-    # startup_fuel_offtake is fuel consumed as a function of downtime: its x-axis is a
+    # startup_energy_input_offtake is fuel consumed as a function of downtime: its x-axis is a
     # duration and its y-axis a fuel quantity, so a change of power units must not touch
     # it. Guards against it being swept up with the power-indexed fields.
-    @test IS.get_startup_fuel_offtake(fc_su) == IS.get_startup_fuel_offtake(fc)
+    @test IS.get_startup_energy_input_offtake(fc_su) ==
+          IS.get_startup_energy_input_offtake(fc)
     for to in (IS.NU, IS.SU, IS.CU)
-        @test IS.get_startup_fuel_offtake(_convert(fc, to, sb, db)) ==
-              IS.get_startup_fuel_offtake(fc)
+        @test IS.get_startup_energy_input_offtake(_convert(fc, to, sb, db)) ==
+              IS.get_startup_energy_input_offtake(fc)
     end
     @test _convert(fc, IS.NU, sb, db) === fc
 
-    # A time-series-backed fuel_cost is fine (it carries no power units); a
+    # A time-series-backed energy_input_cost is fine (it carries no power units); a
     # time-series-backed value curve is not
-    fc_ts_cost = IS.FuelCurve(
+    fc_ts_cost = IS.EnergyInputCurve(
         IS.LinearCurve(5.0),
         IS.NU, IS.CommodityUnits.MMBtu,
-        # `fuel_cost_time_series` is a scalar field -- one Float64 per timestep -- so it
+        # `energy_input_cost_time_series` is a scalar field -- one Float64 per timestep -- so it
         # takes a Float64-element key, unlike the function-data keys the value curves use.
         IS.TimeSeriesKey{IS.Deterministic{Float64}}(1),
     )
@@ -968,10 +1011,11 @@ end
     )
 end
 
-@testset "CostCurve from FuelCurve" begin
+@testset "CostCurve from EnergyInputCurve" begin
     # Multiplying through by a scalar fuel cost gives the equivalent CostCurve
     fc =
-        IS.FuelCurve(IS.QuadraticCurve(2.0, 3.0, 4.0), IS.NU, IS.CommodityUnits.MMBtu, 12.5,
+        IS.EnergyInputCurve(IS.QuadraticCurve(2.0, 3.0, 4.0), IS.NU,
+            IS.CommodityUnits.MMBtu, 12.5,
             IS.LinearCurve(0.0),
             IS.LinearCurve(7.0))
     cc = IS.CostCurve(fc)
@@ -987,33 +1031,39 @@ end
     for units in (IS.NU, IS.SU, IS.CU)
         @test IS.get_power_units(
             IS.CostCurve(
-                IS.FuelCurve(IS.LinearCurve(5.0), units, IS.CommodityUnits.MMBtu, 2.0),
+                IS.EnergyInputCurve(
+                    IS.LinearCurve(5.0),
+                    units,
+                    IS.CommodityUnits.MMBtu,
+                    2.0,
+                ),
             ),
         ) == units
     end
 
     # Incremental representation: initial_input scales with the rest of the curve
-    inc = IS.FuelCurve(IS.PiecewiseIncrementalCurve(1.0, [1.0, 2.0, 4.0], [10.0, 20.0]),
+    inc = IS.EnergyInputCurve(
+        IS.PiecewiseIncrementalCurve(1.0, [1.0, 2.0, 4.0], [10.0, 20.0]),
         IS.NU, IS.CommodityUnits.MMBtu, 3.0)
     inc_cc = IS.CostCurve(inc)
     @test IS.get_initial_input(inc_cc) == 3.0
     @test IS.get_y_coords(IS.get_function_data(inc_cc)) == [30.0, 60.0]
 
-    # Nonzero startup_fuel_offtake cannot be represented and must not vanish silently
+    # Nonzero startup_energy_input_offtake cannot be represented and must not vanish silently
     @test_throws ArgumentError IS.CostCurve(
-        IS.FuelCurve(IS.LinearCurve(5.0), IS.NU, IS.CommodityUnits.MMBtu, 2.0,
+        IS.EnergyInputCurve(IS.LinearCurve(5.0), IS.NU, IS.CommodityUnits.MMBtu, 2.0,
             IS.LinearCurve(1.0),
             IS.LinearCurve(0.0)),
     )
     @test_throws ArgumentError IS.CostCurve(
-        IS.FuelCurve(IS.LinearCurve(5.0), IS.NU, IS.CommodityUnits.MMBtu, 2.0,
+        IS.EnergyInputCurve(IS.LinearCurve(5.0), IS.NU, IS.CommodityUnits.MMBtu, 2.0,
             IS.LinearCurve(0.0, 1.0),
             IS.LinearCurve(0.0)),
     )
 
     # A time-series-backed fuel cost is not a scalar
     @test_throws ArgumentError IS.CostCurve(
-        IS.FuelCurve(
+        IS.EnergyInputCurve(
             IS.LinearCurve(5.0),
             IS.NU, IS.CommodityUnits.MMBtu,
             IS.get_time_series_key(ts_input_output_curve()),
