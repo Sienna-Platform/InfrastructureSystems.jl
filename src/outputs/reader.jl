@@ -42,6 +42,9 @@ end
 "Return the `OutputsDocument` of the artifact."
 get_document(reader::OutputsReader) = reader.document
 
+"Return the directory of the artifact."
+get_directory(reader::OutputsReader) = reader.dir
+
 "Return the sorted model names of the artifact."
 function list_models(reader::OutputsReader)
     return sort!(String[model.name for model in reader.document.models])
@@ -72,7 +75,7 @@ function get_axis(
     return _find_axis(model, name)
 end
 
-_h5_path(reader::OutputsReader) = joinpath(reader.dir, _H5_FILE_NAME)
+_h5_path(reader::OutputsReader) = joinpath(get_directory(reader), _H5_FILE_NAME)
 
 # Axes without stored data (horizon, label) give empty AxisData.
 function _read_axis_data(

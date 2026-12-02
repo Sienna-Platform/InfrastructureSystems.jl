@@ -3,18 +3,18 @@
 _column(t) = IS.ComponentAxisColumn(t, true)
 
 @testset "axis names derive from content" begin
-    @test IS.axis_name(IS.ComponentAxis([_column("ThermalStandard")], 76)) ==
-          "ThermalStandard"
+    @test IS.axis_name(IS.ComponentAxis([_column("Compressor")], 76)) ==
+          "Compressor"
     @test IS.axis_name(
-        IS.ComponentAxis([_column("VariableReserve"), _column("ThermalStandard")], 152),
-    ) == "VariableReserve__ThermalStandard"
-    @test IS.axis_name(IS.ComponentAxis([_column("ACBranch")], 10, "monitored")) ==
-          "ACBranch__monitored"
+        IS.ComponentAxis([_column("CompressorReserve"), _column("Compressor")], 152),
+    ) == "CompressorReserve__Compressor"
+    @test IS.axis_name(IS.ComponentAxis([_column("Pipe")], 10, "monitored")) ==
+          "Pipe__monitored"
     horizon = IS.HorizonAxis(Dates.Hour(1), 48)
     @test IS.axis_length(horizon) == 48
-    label = IS.LabelAxis("winding", ["a", "b"])
+    label = IS.LabelAxis("port", ["a", "b"])
     @test IS.axis_length(label) == 2
-    @test IS.axis_name(label) == "winding"
+    @test IS.axis_name(label) == "port"
 end
 
 _label_axis(name) = IS.LabelAxis(name, ["a"])
@@ -28,45 +28,45 @@ end
 
 @testset "a dataset axis name must match an axis" begin
     m = IS.read_outputs_document(outputs_fixture("simulation"))
-    for d in outputs_model(m, "UC").datasets
-        replace!(d.axes, "ThermalStandard" => "therm")
+    for d in outputs_model(m, "Plan").datasets
+        replace!(d.axes, "Compressor" => "comp")
     end
     @test_throws ArgumentError IS.validate_document(m)
-    @test_throws r"UC.*axis \"therm\" absent" IS.validate_document(m)
+    @test_throws r"Plan.*axis \"comp\" absent" IS.validate_document(m)
 end
 
 @testset "model and axis names are unique" begin
     base() = IS.read_outputs_document(outputs_fixture("simulation"))
     m = base()
-    push!(m.models, outputs_model(m, "UC"))
+    push!(m.models, outputs_model(m, "Plan"))
     @test_throws ArgumentError IS.validate_document(m)
-    @test_throws r"duplicate model name \"UC\"" IS.validate_document(m)
+    @test_throws r"duplicate model name \"Plan\"" IS.validate_document(m)
     m = base()
-    uc = outputs_model(m, "UC")
-    push!(uc.axes, outputs_axis(uc, "ThermalStandard"))
+    plan = outputs_model(m, "Plan")
+    push!(plan.axes, outputs_axis(plan, "Compressor"))
     @test_throws ArgumentError IS.validate_document(m)
-    @test_throws r"model UC: duplicate axis name \"ThermalStandard\"" IS.validate_document(
+    @test_throws r"model Plan: duplicate axis name \"Compressor\"" IS.validate_document(
         m,
     )
     # The schema reserves the name before the duplicate rule sees it.
     m = base()
-    push!(outputs_model(m, "UC").axes, _label_axis("execution"))
+    push!(outputs_model(m, "Plan").axes, _label_axis("execution"))
     expect_schema_invalid(m, r"LabelAxis\s+/name: not")
 end
 
 @testset "label axis name rules" begin
     @test IS.validate_document(
-        IS.read_outputs_document(outputs_fixture("security_analysis")),
+        IS.read_outputs_document(outputs_fixture("contingency_analysis")),
     ) ===
           nothing
     for (fixture, name, rx) in (
         ("simulation", "time", r"/name: not"),
-        ("security_analysis", "execution", r"/name: not"),
-        ("security_analysis", "horizon", r"/name: not"),
-        ("security_analysis", "Bad Key", r"/name: pattern"),
-        ("security_analysis", "1st", r"/name: pattern"),
-        ("security_analysis", "a/b", r"/name: pattern"),
-        ("security_analysis", "", r"/name: pattern"),
+        ("contingency_analysis", "execution", r"/name: not"),
+        ("contingency_analysis", "horizon", r"/name: not"),
+        ("contingency_analysis", "Bad Key", r"/name: pattern"),
+        ("contingency_analysis", "1st", r"/name: pattern"),
+        ("contingency_analysis", "a/b", r"/name: pattern"),
+        ("contingency_analysis", "", r"/name: pattern"),
     )
         m = IS.read_outputs_document(outputs_fixture(fixture))
         push!(m.models[1].axes, _label_axis(name))
@@ -76,13 +76,13 @@ end
 
 @testset "every structural rule has a failing case" begin
     base() = IS.read_outputs_document(outputs_fixture("simulation"))
-    first_ds(m) = first(outputs_model(m, "UC").datasets)
-    set_first_ds!(m, d) = (outputs_model(m, "UC").datasets[1] = d)
+    first_ds(m) = first(outputs_model(m, "Plan").datasets)
+    set_first_ds!(m, d) = (outputs_model(m, "Plan").datasets[1] = d)
     # Cases that the cross-reference rules of IS reject.
     is_cases = [
         ("axis ref", m -> push!(first_ds(m).axes, "Nope")),
         ("chunk rank", m -> push!(first_ds(m).chunks, 1)),
-        ("duplicate tuple", m -> push!(outputs_model(m, "UC").datasets, first_ds(m))),
+        ("duplicate tuple", m -> push!(outputs_model(m, "Plan").datasets, first_ds(m))),
         ("execution_order", m -> push!(IS.get_simulation(m).execution_order, "XX")),
         (
             "component_type without component axis",
@@ -136,7 +136,7 @@ end
         ),
         (
             "label name",
-            m -> push!(outputs_model(m, "UC").axes, _label_axis("Bad Key")),
+            m -> push!(outputs_model(m, "Plan").axes, _label_axis("Bad Key")),
             r"/name: pattern",
         ),
     ]
@@ -160,13 +160,13 @@ end
     # IS derives `kind`, `group`, and `path`: a file that gives another value does not read.
     @testset "path of another dataset" begin
         path = outputs_fixture_with("simulation") do raw
-            raw["models"][1]["datasets"][1]["path"] = "/UC/datasets/Other"
+            raw["models"][1]["datasets"][1]["path"] = "/Plan/datasets/Other"
         end
         @test_throws ArgumentError IS.read_outputs_document(path)
     end
     @testset "bad path" begin
         path = outputs_fixture_with("simulation") do raw
-            raw["models"][1]["datasets"][1]["path"] = "/UC/x"
+            raw["models"][1]["datasets"][1]["path"] = "/Plan/x"
         end
         expect_schema_invalid(path, r"/path: pattern")
     end

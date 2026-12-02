@@ -115,8 +115,7 @@ One model of an outputs document, with its axes, datasets, and tables.
 Base.@kwdef struct OutputsModel
     name::String
     model_type::String
-    system_uuid::String
-    base_power::Float64
+    source_data_uuid::String
     supports_realized_values_post_calculation::Bool
     settings::Dict{String, Any}
     axes::Vector{OutputAxis}
@@ -254,9 +253,29 @@ Return the `name` of the `OutputsModel`.
 get_name(model::OutputsModel) = model.name
 
 """
+Return the `model_type` of the `OutputsModel`.
+"""
+get_model_type(model::OutputsModel) = model.model_type
+
+"""
+Return the `source_data_uuid` of the `OutputsModel`.
+"""
+get_source_data_uuid(model::OutputsModel) = model.source_data_uuid
+
+"""
+Return the `settings` of the `OutputsModel`.
+"""
+get_settings(model::OutputsModel) = model.settings
+
+"""
 Return the `datasets` of the `OutputsModel`.
 """
 get_datasets(model::OutputsModel) = model.datasets
+
+"""
+Return the axes of the `OutputsModel`.
+"""
+get_axes(model::OutputsModel) = model.axes
 
 """
 Return the `supports_realized_values_post_calculation` of the `OutputsModel`.
@@ -283,6 +302,21 @@ get_component_type(dataset::OutputDataset) = dataset.component_type
 Return the `meta` of the `OutputDataset`.
 """
 get_meta(dataset::OutputDataset) = dataset.meta
+
+"""
+Return the quantity kind of the `OutputDataset`.
+"""
+get_quantity_kind(dataset::OutputDataset) = dataset.quantity_kind
+
+"""
+Return the unit system of the `OutputDataset`.
+"""
+get_unit_system(dataset::OutputDataset) = dataset.unit_system
+
+"""
+Return the units label of the `OutputDataset`.
+"""
+get_units(dataset::OutputDataset) = dataset.units
 
 """
 Return the `chunks` of the `OutputDataset`.

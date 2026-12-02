@@ -101,7 +101,7 @@ ids and every row, the label of the component or supplemental attribute with tha
 `data` (see `output_label`) must equal the stored label. Throw `ArgumentError` on the first
 mismatch, missing id, or attribute type without a label rule. Return `nothing`.
 The check is by id and label only, not by component type. Type checking belongs to the
-PSY-aware layer.
+domain layer.
 """
 function validate_components(
     reader::OutputsReader,

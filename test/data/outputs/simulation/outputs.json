@@ -2,7 +2,7 @@
   "schema_version": "0.1.0",
   "kind": "simulation",
   "producer": {
-    "package": "PowerSimulations",
+    "package": "ExampleProducer",
     "version": "0.38.3",
     "julia": "1.11.4"
   },
@@ -16,16 +16,15 @@
     "step_resolution": "P1D",
     "num_steps": 7,
     "execution_order": [
-      "UC",
-      "ED"
+      "Plan",
+      "Operate"
     ]
   },
   "models": [
     {
-      "name": "UC",
+      "name": "Plan",
       "model_type": "decision",
-      "system_uuid": "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11",
-      "base_power": 100.0,
+      "source_data_uuid": "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11",
       "supports_realized_values_post_calculation": true,
       "settings": {
         "horizon": "P2D",
@@ -39,7 +38,7 @@
           "initial_timestamp": "2024-01-01T00:00:00",
           "interval": "P1D",
           "count": 7,
-          "group": "/UC/axes/execution"
+          "group": "/Plan/axes/execution"
         },
         {
           "kind": "horizon",
@@ -50,41 +49,41 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "ThermalStandard",
+              "component_type": "Compressor",
               "has_ids": true
             }
           ],
           "length": 76,
-          "group": "/UC/axes/ThermalStandard"
+          "group": "/Plan/axes/Compressor"
         },
         {
           "kind": "component",
           "columns": [
             {
-              "component_type": "VariableReserve",
+              "component_type": "CompressorReserve",
               "has_ids": true
             },
             {
-              "component_type": "ThermalStandard",
+              "component_type": "Compressor",
               "has_ids": true
             }
           ],
           "length": 152,
-          "group": "/UC/axes/VariableReserve__ThermalStandard"
+          "group": "/Plan/axes/CompressorReserve__Compressor"
         }
       ],
       "datasets": [
         {
           "container": "variables",
-          "entry_type": "ActivePowerVariable",
-          "component_type": "ThermalStandard",
+          "entry_type": "FlowVariable",
+          "component_type": "Compressor",
           "meta": "",
-          "quantity_kind": "ActivePower",
+          "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
           "axes": [
             "execution",
-            "ThermalStandard",
+            "Compressor",
             "horizon"
           ],
           "dtype": "f64",
@@ -100,19 +99,19 @@
               "deflate:3"
             ]
           },
-          "path": "/UC/datasets/ActivePowerVariable__ThermalStandard"
+          "path": "/Plan/datasets/FlowVariable__Compressor"
         },
         {
           "container": "variables",
-          "entry_type": "OnVariable",
-          "component_type": "ThermalStandard",
+          "entry_type": "RunVariable",
+          "component_type": "Compressor",
           "meta": "",
           "quantity_kind": "Dimensionless",
           "units": "1",
           "unit_system": "NATURAL_UNITS",
           "axes": [
             "execution",
-            "ThermalStandard",
+            "Compressor",
             "horizon"
           ],
           "dtype": "f64",
@@ -128,19 +127,19 @@
               "deflate:3"
             ]
           },
-          "path": "/UC/datasets/OnVariable__ThermalStandard"
+          "path": "/Plan/datasets/RunVariable__Compressor"
         },
         {
           "container": "variables",
-          "entry_type": "ActivePowerReserveVariable",
-          "component_type": "VariableReserve",
+          "entry_type": "CompressorReserveVariable",
+          "component_type": "CompressorReserve",
           "meta": "Reserve_Up",
-          "quantity_kind": "ActivePower",
+          "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
           "axes": [
             "execution",
-            "VariableReserve__ThermalStandard",
+            "CompressorReserve__Compressor",
             "horizon"
           ],
           "dtype": "f64",
@@ -156,19 +155,19 @@
               "deflate:3"
             ]
           },
-          "path": "/UC/datasets/ActivePowerReserveVariable__VariableReserve__Reserve_Up"
+          "path": "/Plan/datasets/CompressorReserveVariable__CompressorReserve__Reserve_Up"
         },
         {
           "container": "expressions",
-          "entry_type": "ProductionCostExpression",
-          "component_type": "ThermalStandard",
+          "entry_type": "CompressionCostExpression",
+          "component_type": "Compressor",
           "meta": "",
           "quantity_kind": "Money",
           "units": "USD",
           "unit_system": "NATURAL_UNITS",
           "axes": [
             "execution",
-            "ThermalStandard",
+            "Compressor",
             "horizon"
           ],
           "dtype": "f64",
@@ -184,13 +183,13 @@
               "deflate:3"
             ]
           },
-          "path": "/UC/datasets/ProductionCostExpression__ThermalStandard"
+          "path": "/Plan/datasets/CompressionCostExpression__Compressor"
         }
       ],
       "tables": [
         {
           "name": "optimizer_stats",
-          "group": "/UC/tables/optimizer_stats",
+          "group": "/Plan/tables/optimizer_stats",
           "length": 7,
           "columns": [
             {
@@ -220,10 +219,9 @@
       ]
     },
     {
-      "name": "ED",
+      "name": "Operate",
       "model_type": "decision",
-      "system_uuid": "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11",
-      "base_power": 100.0,
+      "source_data_uuid": "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11",
       "supports_realized_values_post_calculation": true,
       "settings": {
         "horizon": "PT1H",
@@ -237,7 +235,7 @@
           "initial_timestamp": "2024-01-01T00:00:00",
           "interval": "PT1H",
           "count": 168,
-          "group": "/ED/axes/execution"
+          "group": "/Operate/axes/execution"
         },
         {
           "kind": "horizon",
@@ -248,37 +246,37 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "ThermalStandard",
+              "component_type": "Compressor",
               "has_ids": true
             }
           ],
           "length": 76,
-          "group": "/ED/axes/ThermalStandard"
+          "group": "/Operate/axes/Compressor"
         },
         {
           "kind": "component",
           "columns": [
             {
-              "component_type": "ACBus",
+              "component_type": "Junction",
               "has_ids": true
             }
           ],
           "length": 73,
-          "group": "/ED/axes/ACBus"
+          "group": "/Operate/axes/Junction"
         }
       ],
       "datasets": [
         {
           "container": "variables",
-          "entry_type": "ActivePowerVariable",
-          "component_type": "ThermalStandard",
+          "entry_type": "FlowVariable",
+          "component_type": "Compressor",
           "meta": "",
-          "quantity_kind": "ActivePower",
+          "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
           "axes": [
             "execution",
-            "ThermalStandard",
+            "Compressor",
             "horizon"
           ],
           "dtype": "f64",
@@ -294,19 +292,19 @@
               "deflate:3"
             ]
           },
-          "path": "/ED/datasets/ActivePowerVariable__ThermalStandard"
+          "path": "/Operate/datasets/FlowVariable__Compressor"
         },
         {
           "container": "duals",
-          "entry_type": "NodalBalanceActiveConstraint",
-          "component_type": "ACBus",
+          "entry_type": "JunctionBalanceConstraint",
+          "component_type": "Junction",
           "meta": "",
           "quantity_kind": "CostPerEnergy",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
           "axes": [
             "execution",
-            "ACBus",
+            "Junction",
             "horizon"
           ],
           "dtype": "f64",
@@ -322,13 +320,13 @@
               "deflate:3"
             ]
           },
-          "path": "/ED/datasets/NodalBalanceActiveConstraint__ACBus"
+          "path": "/Operate/datasets/JunctionBalanceConstraint__Junction"
         }
       ],
       "tables": [
         {
           "name": "optimizer_stats",
-          "group": "/ED/tables/optimizer_stats",
+          "group": "/Operate/tables/optimizer_stats",
           "length": 168,
           "columns": [
             {
@@ -358,10 +356,9 @@
       ]
     },
     {
-      "name": "EM",
+      "name": "Emulate",
       "model_type": "emulation",
-      "system_uuid": "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11",
-      "base_power": 100.0,
+      "source_data_uuid": "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11",
       "supports_realized_values_post_calculation": false,
       "settings": {
         "resolution": "PT5M",
@@ -373,32 +370,32 @@
           "initial_timestamp": "2024-01-01T00:00:00",
           "resolution": "PT5M",
           "length": 2016,
-          "group": "/EM/axes/time"
+          "group": "/Emulate/axes/time"
         },
         {
           "kind": "component",
           "columns": [
             {
-              "component_type": "ThermalStandard",
+              "component_type": "Compressor",
               "has_ids": true
             }
           ],
           "length": 76,
-          "group": "/EM/axes/ThermalStandard"
+          "group": "/Emulate/axes/Compressor"
         }
       ],
       "datasets": [
         {
           "container": "variables",
-          "entry_type": "ActivePowerVariable",
-          "component_type": "ThermalStandard",
+          "entry_type": "FlowVariable",
+          "component_type": "Compressor",
           "meta": "",
-          "quantity_kind": "ActivePower",
+          "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
           "axes": [
             "time",
-            "ThermalStandard"
+            "Compressor"
           ],
           "dtype": "f64",
           "fill_value": "NaN",
@@ -412,13 +409,13 @@
               "deflate:3"
             ]
           },
-          "path": "/EM/datasets/ActivePowerVariable__ThermalStandard"
+          "path": "/Emulate/datasets/FlowVariable__Compressor"
         }
       ],
       "tables": [
         {
           "name": "optimizer_stats",
-          "group": "/EM/tables/optimizer_stats",
+          "group": "/Emulate/tables/optimizer_stats",
           "length": 2016,
           "columns": [
             {

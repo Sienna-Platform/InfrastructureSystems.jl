@@ -6,10 +6,10 @@ function _written_single_dir(vals = rand(48, 76, 7))
     IS.write_outputs(dir, m; axis_data = simulation_axis_data(m),
         systems = _bundle_systems(m),
         values = Dict(("model", _KEY...) => vals,
-            ("model", "OnVariable", "ThermalStandard", "") => rand(48, 76, 7),
-            ("model", "ActivePowerReserveVariable", "VariableReserve", "Reserve_Up") =>
+            ("model", "RunVariable", "Compressor", "") => rand(48, 76, 7),
+            ("model", "CompressorReserveVariable", "CompressorReserve", "Reserve_Up") =>
                 rand(48, 152, 7),
-            ("model", "ProductionCostExpression", "ThermalStandard", "") =>
+            ("model", "CompressionCostExpression", "Compressor", "") =>
                 rand(48, 76, 7)),
         tables = Dict(
             ("model", "optimizer_stats") => (
@@ -22,25 +22,30 @@ end
 @testset "outputs reader: read back what the writer wrote" begin
     m = _single_meta()
     vals = rand(48, 76, 7)
-    a = IS.open_outputs_reader(_written_single_dir(vals))
+    dir = _written_single_dir(vals)
+    a = IS.open_outputs_reader(dir)
+    @test IS.get_directory(a) == dir
+    model = only(IS.get_models(IS.get_document(a)))
+    @test sort!([IS.axis_name(x) for x in IS.get_axes(model)]) ==
+          ["Compressor", "CompressorReserve__Compressor", "execution", "horizon"]
     @test IS.get_document(a).status == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     @test IS.list_models(a) == ["model"]
     @test _KEY in IS.list_datasets(a, "model")
     @test IS.list_tables(a, "model") == ["optimizer_stats"]
-    arr, axes = IS.read_dataset(a, "model", "ActivePowerVariable", "ThermalStandard")
+    arr, axes = IS.read_dataset(a, "model", "FlowVariable", "Compressor")
     @test arr == vals
-    @test axes == ["horizon", "ThermalStandard", "execution"]
-    part, paxes = IS.read_dataset(a, "model", "ActivePowerVariable", "ThermalStandard";
+    @test axes == ["horizon", "Compressor", "execution"]
+    part, paxes = IS.read_dataset(a, "model", "FlowVariable", "Compressor";
         execution = 2:3)
     @test part == vals[:, :, 2:3]
     @test paxes == axes
-    one, oaxes = IS.read_dataset(a, "model", "ActivePowerVariable", "ThermalStandard";
+    one, oaxes = IS.read_dataset(a, "model", "FlowVariable", "Compressor";
         execution = 4)
     @test one == vals[:, :, 4]
-    @test oaxes == ["horizon", "ThermalStandard"]
-    @test_throws ArgumentError IS.read_dataset(a, "model", "ActivePowerVariable",
-        "ThermalStandard"; execution = 8)
-    ad = IS.read_axis_data(a, "model", "ThermalStandard")
+    @test oaxes == ["horizon", "Compressor"]
+    @test_throws ArgumentError IS.read_dataset(a, "model", "FlowVariable",
+        "Compressor"; execution = 8)
+    ad = IS.read_axis_data(a, "model", "Compressor")
     @test size(ad.labels) == (1, 76)
     @test size(ad.ids) == (1, 76)
     ex = IS.read_axis_data(a, "model", "execution")
@@ -54,10 +59,10 @@ end
 
 @testset "outputs reader: missing things" begin
     a = IS.open_outputs_reader(_written_single_dir())
-    @test_throws ArgumentError IS.read_dataset(a, "model", "Nope", "ThermalStandard")
-    @test_throws r"model.*Nope" IS.read_dataset(a, "model", "Nope", "ThermalStandard")
-    @test_throws ArgumentError IS.read_dataset(a, "ZZ", "ActivePowerVariable",
-        "ThermalStandard")
+    @test_throws ArgumentError IS.read_dataset(a, "model", "Nope", "Compressor")
+    @test_throws r"model.*Nope" IS.read_dataset(a, "model", "Nope", "Compressor")
+    @test_throws ArgumentError IS.read_dataset(a, "ZZ", "FlowVariable",
+        "Compressor")
     @test_throws ArgumentError IS.read_table(a, "model", "nope")
     @test_throws ArgumentError IS.get_axis(a, "model", "nope")
     @test_throws ArgumentError IS.list_datasets(a, "ZZ")
@@ -74,10 +79,10 @@ function _with_extras(m::IS.OutputsDocument)
     e = outputs_model(m, "model")
     ds = IS.OutputDataset(
         "variables",
-        "OnStatus",
-        "ThermalStandard",
+        "CompressorStatus",
+        "Compressor",
         "",
-        ["execution", "ThermalStandard", "horizon"],
+        ["execution", "Compressor", "horizon"],
         "bool",
         false,
         "Dimensionless",
@@ -103,11 +108,11 @@ end
     IS.write_outputs(dir, m; axis_data = simulation_axis_data(m),
         systems = _bundle_systems(m),
         values = merge(_all_values(m),
-            Dict(("model", "OnStatus", "ThermalStandard", "") => flags)),
+            Dict(("model", "CompressorStatus", "Compressor", "") => flags)),
         tables = merge(_all_tables(m),
             Dict(("model", "notes") => (execution = Int64[1, 2, 3], note = notes))))
     a = IS.open_outputs_reader(dir)
-    arr, _ = IS.read_dataset(a, "model", "OnStatus", "ThermalStandard")
+    arr, _ = IS.read_dataset(a, "model", "CompressorStatus", "Compressor")
     @test eltype(arr) == Bool
     @test arr == flags
     t = IS.read_table(a, "model", "notes")
@@ -145,21 +150,21 @@ end
 @testset "outputs reader: stored shape and dtype must match the document" begin
     dir = _written_single_dir()
     a = IS.open_outputs_reader(dir)
-    path = "/model/datasets/OnVariable__ThermalStandard"
+    path = "/model/datasets/RunVariable__Compressor"
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r+") do f
         HDF5.delete_object(f, path)
         f[path] = rand(48, 75, 7)
     end
-    @test_throws ArgumentError IS.read_dataset(a, "model", "OnVariable", "ThermalStandard")
+    @test_throws ArgumentError IS.read_dataset(a, "model", "RunVariable", "Compressor")
     @test_throws "stored with size (48, 75, 7)" IS.read_dataset(
-        a, "model", "OnVariable", "ThermalStandard")
+        a, "model", "RunVariable", "Compressor")
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r+") do f
         HDF5.delete_object(f, path)
         f[path] = rand(Float32, 48, 76, 7)
     end
     @test_throws "stored as Float32" IS.read_dataset(
-        a, "model", "OnVariable", "ThermalStandard")
+        a, "model", "RunVariable", "Compressor")
     # the other datasets still read
-    arr, _ = IS.read_dataset(a, "model", "ActivePowerVariable", "ThermalStandard")
+    arr, _ = IS.read_dataset(a, "model", "FlowVariable", "Compressor")
     @test size(arr) == (48, 76, 7)
 end

@@ -216,8 +216,7 @@ function to_openapi(model::OutputsModel)
     return InfrastructureOutputSchemas.Model(;
         name = model.name,
         model_type = model.model_type,
-        system_uuid = model.system_uuid,
-        base_power = model.base_power,
+        source_data_uuid = model.source_data_uuid,
         supports_realized_values_post_calculation = model.supports_realized_values_post_calculation,
         settings = InfrastructureOutputSchemas.ModelSettings(;
             additional_properties = model.settings,
@@ -425,8 +424,7 @@ function from_openapi(model::InfrastructureOutputSchemas.Model)
     return OutputsModel(;
         name = model.name,
         model_type = model.model_type,
-        system_uuid = model.system_uuid,
-        base_power = model.base_power,
+        source_data_uuid = model.source_data_uuid,
         supports_realized_values_post_calculation = model.supports_realized_values_post_calculation,
         settings = Dict{String, Any}(model.settings.additional_properties),
         axes = OutputAxis[from_openapi(axis, model.name) for axis in model.axes],

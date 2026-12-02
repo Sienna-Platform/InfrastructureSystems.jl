@@ -5,7 +5,7 @@ _decoded(kind) =
 _decode_file(path) = IS._decode_document(JSON.parse(read(path, String)))
 
 @testset "outputs serde: the fixtures round trip" begin
-    for kind in ("single", "simulation", "power_flow", "security_analysis")
+    for kind in ("single", "simulation", "steady_state", "contingency_analysis")
         x = _decoded(kind)
         doc = IS.from_openapi(x)
         @test typeof(doc) == IS.OutputsDocument
@@ -41,18 +41,18 @@ end
     path = outputs_fixture_with("simulation") do raw
         first(
             a for a in raw["models"][1]["axes"] if a["kind"] == "execution"
-        )["group"] = "/UC/axes/other"
+        )["group"] = "/Plan/axes/other"
     end
     @test_throws ArgumentError _decode_file(path)
-    @test_throws r"has group \"/UC/axes/other\", expected" _decode_file(path)
+    @test_throws r"has group \"/Plan/axes/other\", expected" _decode_file(path)
     path = outputs_fixture_with("simulation") do raw
-        raw["models"][1]["datasets"][1]["path"] = "/UC/datasets/Other"
+        raw["models"][1]["datasets"][1]["path"] = "/Plan/datasets/Other"
     end
-    @test_throws r"has path \"/UC/datasets/Other\", expected" _decode_file(path)
+    @test_throws r"has path \"/Plan/datasets/Other\", expected" _decode_file(path)
     path = outputs_fixture_with("simulation") do raw
-        raw["models"][1]["tables"][1]["group"] = "/UC/tables/other"
+        raw["models"][1]["tables"][1]["group"] = "/Plan/tables/other"
     end
-    @test_throws r"has group \"/UC/tables/other\", expected" _decode_file(path)
+    @test_throws r"has group \"/Plan/tables/other\", expected" _decode_file(path)
     path = outputs_fixture_with("simulation") do raw
         first(
             a for a in raw["models"][1]["axes"] if a["kind"] == "execution"
@@ -81,7 +81,7 @@ end
     doc = _decode_file(path)
     axis = first(a for a in doc.models[1].axes if IS.axis_name(a) == "execution")
     @test IS.get_initial_timestamp(axis) == DateTime(2024, 1, 1, 0, 0, 0, 500)
-    @test tryparse(DateTime, IS.to_openapi(axis, "UC").initial_timestamp) ==
+    @test tryparse(DateTime, IS.to_openapi(axis, "Plan").initial_timestamp) ==
           DateTime(2024, 1, 1, 0, 0, 0, 500)
     path = outputs_fixture_with(raw -> (raw["models"][1]["tables"] = []), "single")
     doc = _decode_file(path)

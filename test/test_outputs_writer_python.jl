@@ -25,7 +25,7 @@ end
 @testset "outputs python: h5py reads the artifact" begin
     python = _outputs_python()
     script = joinpath(@__DIR__, "python", "read_outputs.py")
-    for kind in ("single", "simulation", "power_flow", "security_analysis")
+    for kind in ("single", "simulation", "steady_state", "contingency_analysis")
         m = IS.read_outputs_document(outputs_fixture(kind))
         if kind == "single"
             m = _single_meta()
@@ -35,13 +35,13 @@ end
         # Each value encodes its Julia index, so a reader sees where it sits.
         sentinel = [i + 100j + 10_000k for i in 1:48, j in 1:76, k in 1:7]
         if kind == "single"
-            values[("model", "ActivePowerVariable", "ThermalStandard", "")] = sentinel
+            values[("model", "FlowVariable", "Compressor", "")] = sentinel
         end
         IS.write_outputs(
             dir, m; axis_data = simulation_axis_data(m), values = values,
             tables = _all_tables(m), systems = _bundle_systems(m),
         )
-        path = "/model/datasets/ActivePowerVariable__ThermalStandard"
+        path = "/model/datasets/FlowVariable__Compressor"
         points = ((1, 1, 1), (5, 10, 3), (48, 76, 7))
         point_args = String[]
         if kind == "single"
@@ -52,10 +52,10 @@ end
         out = read(`$python -I $script $dir $point_args`, String)
         if kind == "single"
             @test occursin(
-                "model ActivePowerVariable__ThermalStandard (7, 76, 48) (1, 76, 48)",
+                "model FlowVariable__Compressor (7, 76, 48) (1, 76, 48)",
                 out,
             )
-            @test occursin("model axis ThermalStandard labels (76, 1) ids (76, 1)", out)
+            @test occursin("model axis Compressor labels (76, 1) ids (76, 1)", out)
             for p in points
                 index = join(reverse(p) .- 1, ",")
                 @test occursin("value $path $index $(float(sentinel[p...]))", out)

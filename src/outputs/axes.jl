@@ -168,18 +168,10 @@ end
 
 function _check_model(doc::OutputsDocument, model::OutputsModel)
     model_name = model.name
-    if !haskey(doc.systems, model.system_uuid)
+    if !haskey(doc.systems, model.source_data_uuid)
         throw(
             ArgumentError(
-                "model $model_name: system_uuid \"$(model.system_uuid)\" is not in systems",
-            ),
-        )
-    end
-    # The schema validation accepts NaN.
-    if !(model.base_power > 0)
-        throw(
-            ArgumentError(
-                "model $model_name: base_power is $(model.base_power), expected > 0",
+                "model $model_name: source_data_uuid \"$(model.source_data_uuid)\" is not in systems",
             ),
         )
     end

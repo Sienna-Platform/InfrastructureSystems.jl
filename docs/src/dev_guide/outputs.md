@@ -87,7 +87,7 @@ IS.Optimization.natural_units(::Type{ExampleFlowVariable}) = "m3/s"
 struct ExamplePipe end
 
 dir = mktempdir()
-system_uuid = "11111111-2222-3333-4444-555555555555"
+source_data_uuid = "11111111-2222-3333-4444-555555555555"
 bundle = "system-1"
 
 # 1. Declare the axes of the model.
@@ -101,13 +101,13 @@ dataset = IS.dataset_descriptor(
 
 # 3. Put the model in a document.
 model = IS.OutputsModel(;
-    name = "model", model_type = "emulation", system_uuid = system_uuid,
-    base_power = 100.0, supports_realized_values_post_calculation = false,
+    name = "model", model_type = "emulation", source_data_uuid = source_data_uuid,
+    supports_realized_values_post_calculation = false,
     settings = Dict{String, Any}(),
     axes = IS.OutputAxis[time_axis, pipe_axis], datasets = [dataset],
 )
 producer = IS.ProducerInfo("Example", "0.1.0", string(VERSION))
-doc = IS.OutputsDocument("single", producer, Dict(system_uuid => bundle), [model])
+doc = IS.OutputsDocument("single", producer, Dict(source_data_uuid => bundle), [model])
 
 # 4. Give the data of each component axis, by model name and axis name.
 axis_data = Dict(

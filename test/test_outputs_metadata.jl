@@ -23,19 +23,19 @@ end
 @testset "outputs.json parses into typed document" begin
     m = IS.read_outputs_document(outputs_fixture("simulation"))
     @test IS.has_simulation(m)
-    @test IS.get_simulation(m).execution_order == ["UC", "ED"]
-    uc = outputs_model(m, "UC")
-    @test typeof(outputs_axis(uc, "execution")) === IS.ExecutionAxis
-    @test typeof(outputs_axis(uc, "horizon")) === IS.HorizonAxis
-    @test typeof(outputs_axis(uc, "ThermalStandard")) === IS.ComponentAxis
-    @test IS.get_interval(outputs_axis(uc, "execution")) == Dates.Millisecond(86_400_000)
-    @test IS.get_horizon(outputs_axis(uc, "horizon")) == Dates.Millisecond(48 * 3_600_000)
-    ds = first(uc.datasets)
-    @test IS.dataset_key(ds) == ("ActivePowerVariable", "ThermalStandard", "")
-    @test IS.dataset_name(ds) == "ActivePowerVariable__ThermalStandard"
-    @test IS.dataset_name(uc.datasets[3]) ==
-          "ActivePowerReserveVariable__VariableReserve__Reserve_Up"
-    em = outputs_model(m, "EM")
+    @test IS.get_simulation(m).execution_order == ["Plan", "Operate"]
+    plan = outputs_model(m, "Plan")
+    @test typeof(outputs_axis(plan, "execution")) === IS.ExecutionAxis
+    @test typeof(outputs_axis(plan, "horizon")) === IS.HorizonAxis
+    @test typeof(outputs_axis(plan, "Compressor")) === IS.ComponentAxis
+    @test IS.get_interval(outputs_axis(plan, "execution")) == Dates.Millisecond(86_400_000)
+    @test IS.get_horizon(outputs_axis(plan, "horizon")) == Dates.Millisecond(48 * 3_600_000)
+    ds = first(plan.datasets)
+    @test IS.dataset_key(ds) == ("FlowVariable", "Compressor", "")
+    @test IS.dataset_name(ds) == "FlowVariable__Compressor"
+    @test IS.dataset_name(plan.datasets[3]) ==
+          "CompressorReserveVariable__CompressorReserve__Reserve_Up"
+    em = outputs_model(m, "Emulate")
     @test typeof(outputs_axis(em, "time")) === IS.TimeAxis
     @test IS.get_resolution(outputs_axis(em, "time")) == Dates.Millisecond(300_000)
     single = IS.read_outputs_document(outputs_fixture("single"))
@@ -53,7 +53,7 @@ end
 end
 
 @testset "document writes and re-reads identically" begin
-    for kind in ("simulation", "single", "security_analysis")
+    for kind in ("simulation", "single", "contingency_analysis")
         m = IS.read_outputs_document(outputs_fixture(kind))
         path = joinpath(mktempdir(), "outputs.json")
         IS.write_outputs_document(path, m)
@@ -116,14 +116,14 @@ end
 end
 
 @testset "outputs document: valid corpus" begin
-    for kind in ("simulation", "single", "power_flow", "security_analysis")
+    for kind in ("simulation", "single", "steady_state", "contingency_analysis")
         m = IS.read_outputs_document(outputs_fixture(kind))
         @test IS.validate_document(m) === nothing
     end
 end
 
 @testset "validate_document: value sets and table rules" begin
-    base = IS.read_outputs_document(outputs_fixture("power_flow"))
+    base = IS.read_outputs_document(outputs_fixture("steady_state"))
     function with_model(f)
         m = deepcopy(base)
         i = outputs_model_index(m, "model")
@@ -155,7 +155,7 @@ end
         ("dtype", "f16", true),
         ("unit_system", "PU", true),
     )
-        path = outputs_fixture_with("power_flow") do raw
+        path = outputs_fixture_with("steady_state") do raw
             target = raw
             if field == "model_type"
                 target = raw["models"][1]
@@ -167,7 +167,7 @@ end
         expect_schema_invalid(path, Regex("/$field: $(rule[field])"))
     end
     for (field, value) in (("dtype", "f16"), ("unit_system", "PU"))
-        path = outputs_fixture_with("power_flow") do raw
+        path = outputs_fixture_with("steady_state") do raw
             raw["models"][1]["tables"][1]["columns"][2][field] = value
         end
         expect_schema_invalid(path, Regex("/columns/1/$field: enum"))
@@ -189,14 +189,14 @@ end
         expect_schema_invalid(m2, Regex("/$uuid: pattern"))
     end
     # An IS column has all three unit fields or none: a file with a partial set is the case.
-    path = outputs_fixture_with("power_flow") do raw
+    path = outputs_fixture_with("steady_state") do raw
         delete!(raw["models"][1]["tables"][1]["columns"][2], "unit_system")
     end
     expect_schema_invalid(path, r": dependentRequired")
-    expect_schema_invalid(with_table_column(column(IS.SU, "MW")), r"/units: const")
+    expect_schema_invalid(with_table_column(column(IS.SU, "kg/s")), r"/units: const")
     @test IS.validate_document(with_table_column(column(IS.CU, "pu"))) === nothing
     # IS derives the table group: a file that gives another value does not read.
-    path = outputs_fixture_with("power_flow") do raw
+    path = outputs_fixture_with("steady_state") do raw
         raw["models"][1]["tables"][1]["group"] = "/model/tables/other"
     end
     @test_throws r"table solver_stats has group \"/model/tables/other\"" IS.read_outputs_document(
@@ -205,15 +205,15 @@ end
 end
 
 @testset "component-less datasets: name, path, and descriptor" begin
-    pf = IS.read_outputs_document(outputs_fixture("power_flow"))
-    d = outputs_model(pf, "model").datasets[2]
-    @test IS.dataset_key(d)[2] == "" && IS.dataset_name(d) == "PowerFlowConverged"
-    @test IS.dataset_path("model", d) == "/model/datasets/PowerFlowConverged"
+    ss = IS.read_outputs_document(outputs_fixture("steady_state"))
+    d = outputs_model(ss, "model").datasets[2]
+    @test IS.dataset_key(d)[2] == "" && IS.dataset_name(d) == "SolverConverged"
+    @test IS.dataset_path("model", d) == "/model/datasets/SolverConverged"
 end
 
 @testset "validate_document: a duration must be whole minutes" begin
     doc = IS.read_outputs_document(outputs_fixture("simulation"))
-    model = outputs_model(doc, "UC")
+    model = outputs_model(doc, "Plan")
     execution = outputs_axis(model, "execution")
     set_outputs_axis!(
         model,
@@ -221,7 +221,7 @@ end
         _with(execution; interval = Dates.Millisecond(1500)),
     )
     @test_throws ArgumentError IS.validate_document(doc)
-    @test_throws r"model UC: axis \"execution\": interval: duration is not a whole number of minutes" IS.validate_document(
+    @test_throws r"model Plan: axis \"execution\": interval: duration is not a whole number of minutes" IS.validate_document(
         doc,
     )
 end

@@ -8,15 +8,15 @@ _desc_component_axis(type, n) = IS.ComponentAxis([IS.ComponentAxisColumn(type, t
 _desc_label_axis(name, n) = IS.LabelAxis(name, fill("a", n))
 
 @testset "outputs descriptor: entry built from the traits" begin
-    struct DescPower <: IS.Optimization.VariableType end
+    struct DescFlow <: IS.Optimization.VariableType end
     struct DescAngle <: IS.Optimization.AuxVariableType end
-    IS.Optimization.output_unit_system(::Type{DescPower}) = IS.SU
-    IS.Optimization.quantity_kind(::Type{DescPower}) = "ActivePower"
+    IS.Optimization.output_unit_system(::Type{DescFlow}) = IS.SU
+    IS.Optimization.quantity_kind(::Type{DescFlow}) = "MassFlowRate"
     IS.Optimization.output_unit_system(::Type{DescAngle}) = IS.NU
     IS.Optimization.quantity_kind(::Type{DescAngle}) = "Angle"
     IS.Optimization.natural_units(::Type{DescAngle}) = "rad"
     d = IS.dataset_descriptor(
-        DescPower,
+        DescFlow,
         IS.TestComponent,
         "",
         IS.OutputAxis[
@@ -26,7 +26,7 @@ _desc_label_axis(name, n) = IS.LabelAxis(name, fill("a", n))
         ],
     )
     @test_throws r"unknown dtype \"f16\"" IS.dataset_descriptor(
-        DescPower,
+        DescFlow,
         IS.TestComponent,
         "",
         IS.OutputAxis[
@@ -37,11 +37,13 @@ _desc_label_axis(name, n) = IS.LabelAxis(name, fill("a", n))
         dtype = "f16",
     )
     @test d.container == "variables" &&
-          IS.dataset_key(d) == ("DescPower", "TestComponent", "")
+          IS.dataset_key(d) == ("DescFlow", "TestComponent", "")
     @test IS.unit_system_name(d.unit_system) == "SYSTEM_BASE" && d.units == "pu"
+    @test IS.get_units(d) == "pu"
+    @test IS.get_quantity_kind(d) == "MassFlowRate" && IS.get_unit_system(d) === IS.SU
     @test d.chunks == [1, 76, 48] && d.fill_value == "NaN"
     @test d.axes == ["execution", "TestComponent", "horizon"]
-    @test IS.dataset_path("UC", d) == "/UC/datasets/DescPower__TestComponent"
+    @test IS.dataset_path("Plan", d) == "/Plan/datasets/DescFlow__TestComponent"
     a = IS.dataset_descriptor(
         DescAngle,
         IS.TestComponent,
@@ -52,16 +54,16 @@ _desc_label_axis(name, n) = IS.LabelAxis(name, fill("a", n))
           IS.unit_system_name(a.unit_system) == "NATURAL_UNITS" && a.units == "rad"
     @test a.chunks == [24, 73]
     i = IS.dataset_descriptor(
-        DescPower,
+        DescFlow,
         IS.TestComponent,
         "m",
         [_desc_time_axis(3)];
         dtype = "i64",
     )
     @test i.fill_value === Int64(0) &&
-          IS.dataset_path("x", i) == "/x/datasets/DescPower__TestComponent__m"
+          IS.dataset_path("x", i) == "/x/datasets/DescFlow__TestComponent__m"
     b = IS.dataset_descriptor(
-        DescPower,
+        DescFlow,
         IS.TestComponent,
         "",
         [_desc_time_axis(3)];
@@ -95,12 +97,12 @@ end
     IS.Optimization.quantity_kind(::Type{DescFlag}) = "Dimensionless"
     IS.Optimization.natural_units(::Type{DescFlag}) = "1"
     d = IS.dataset_descriptor(DescFlag, "", [_desc_time_axis(24)]; dtype = "bool")
-    @test IS.dataset_key(d)[2] == "" && IS.dataset_path("pf", d) == "/pf/datasets/DescFlag"
+    @test IS.dataset_key(d)[2] == "" && IS.dataset_path("ss", d) == "/ss/datasets/DescFlag"
     @test IS.dataset_name(d) == "DescFlag"
-    j = InfrastructureOutputSchemas.encode(IS.to_openapi(d, "pf"))
+    j = InfrastructureOutputSchemas.encode(IS.to_openapi(d, "ss"))
     @test !haskey(j, "component_type")
     m = IS.dataset_descriptor(DescFlag, "m", [_desc_time_axis(24)])
-    @test IS.dataset_path("pf", m) == "/pf/datasets/DescFlag__m"
+    @test IS.dataset_path("ss", m) == "/ss/datasets/DescFlag__m"
     z = IS.dataset_descriptor(
         DescFlag,
         IS.TestComponent,
@@ -138,7 +140,7 @@ end
     @test IS._chunk_shape(IS.OutputAxis[t(312_500)], 8) == [131_072]
     struct DescBig <: IS.Optimization.VariableType end
     IS.Optimization.output_unit_system(::Type{DescBig}) = IS.SU
-    IS.Optimization.quantity_kind(::Type{DescBig}) = "ActivePower"
+    IS.Optimization.quantity_kind(::Type{DescBig}) = "MassFlowRate"
     d = IS.dataset_descriptor(
         DescBig, IS.TestComponent, "",
         IS.OutputAxis[x(7), _desc_component_axis("TestComponent", 15_625), h(48)],

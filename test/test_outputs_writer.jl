@@ -3,7 +3,7 @@
 import HDF5
 
 const _SINGLE_JSON = outputs_fixture("single")
-const _KEY = ("ActivePowerVariable", "ThermalStandard", "")
+const _KEY = ("FlowVariable", "Compressor", "")
 
 # The fixture holds one execution. The writer tests need several.
 function _single_meta()
@@ -87,13 +87,13 @@ _bundle_systems(m) = Dict(uuid => _MockSystem() for uuid in keys(m.systems))
         tables = _all_tables(m), systems = _bundle_systems(m))
     @test isfile(joinpath(dir, "outputs.json")) && isfile(joinpath(dir, "outputs.h5"))
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
-        ds = f["/model/datasets/ActivePowerVariable__ThermalStandard"]
+        ds = f["/model/datasets/FlowVariable__Compressor"]
         @test size(ds) == (48, 76, 7)
         @test HDF5.get_chunk(ds) == (48, 76, 1)
         @test read(ds) == vals
-        @test size(f["/model/axes/ThermalStandard/labels"]) == (1, 76)
-        @test size(f["/model/axes/VariableReserve__ThermalStandard/labels"]) == (2, 152)
-        @test size(f["/model/axes/VariableReserve__ThermalStandard/ids"]) == (2, 152)
+        @test size(f["/model/axes/Compressor/labels"]) == (1, 76)
+        @test size(f["/model/axes/CompressorReserve__Compressor/labels"]) == (2, 152)
+        @test size(f["/model/axes/CompressorReserve__Compressor/ids"]) == (2, 152)
         @test length(f["/model/axes/execution/timestamps"]) == 7
     end
     m2 = IS.read_outputs_document(joinpath(dir, "outputs.json"))
@@ -109,7 +109,7 @@ end
     IS.write_execution!(w, "model", _KEY, fill(2.0, 48, 76), 3)
     IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
-        a = read(f["/model/datasets/ActivePowerVariable__ThermalStandard"])
+        a = read(f["/model/datasets/FlowVariable__Compressor"])
         @test all(a[:, :, 3] .== 2.0)
         @test all(isnan, a[:, :, 1])
     end
@@ -121,7 +121,7 @@ end
     @test_throws ArgumentError IS.write_execution!(w, "model", _KEY, fill(1.0, 48, 76), 8)
     @test_throws ArgumentError IS.write_execution!(w, "model", _KEY, fill(1.0, 47, 76), 1)
     @test_throws ArgumentError IS.write_execution!(
-        w, "model", ("Nope", "ThermalStandard", ""), fill(1.0, 48, 76), 1)
+        w, "model", ("Nope", "Compressor", ""), fill(1.0, 48, 76), 1)
     IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
     @test_throws ArgumentError IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
 end
@@ -129,7 +129,7 @@ end
 @testset "outputs writer: axis data shape is checked before any write" begin
     m = _single_meta()
     ad = simulation_axis_data(m)
-    ad[("model", "ThermalStandard")] =
+    ad[("model", "Compressor")] =
         IS.AxisData(zeros(Int64, 1, 75), fill("x", 1, 75), DateTime[])
     dir = mktempdir()
     @test_throws ArgumentError IS.open_outputs_writer(dir, m; axis_data = ad)
@@ -166,7 +166,7 @@ end
     ad[("model", "nope")] = IS.AxisData()
     @test_throws ArgumentError IS.open_outputs_writer(mktempdir(), m; axis_data = ad)
     ad = simulation_axis_data(m)
-    delete!(ad, ("model", "ThermalStandard"))
+    delete!(ad, ("model", "Compressor"))
     @test_throws ArgumentError IS.open_outputs_writer(mktempdir(), m; axis_data = ad)
 end
 
@@ -208,8 +208,8 @@ end
     sim = IS.read_outputs_document(outputs_fixture("simulation"))
     for (m, model, key) in (
         (_single_meta(), "model", "execution"),
-        (sim, "EM", "time"),
-        (sim, "UC", "execution"),
+        (sim, "Emulate", "time"),
+        (sim, "Plan", "execution"),
     )
         dir = joinpath(mktempdir(), "out")
         w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
@@ -221,7 +221,7 @@ end
         axis = IS.get_axis(a, model, key)
         @test IS.read_axis_data(a, model, key).timestamps == IS.axis_timestamps(axis)
         @test !isempty(IS.axis_timestamps(axis))
-        if model == "EM"
+        if model == "Emulate"
             @test IS.get_timestamps(IS.read_axis_data(a, model, key))[1:2] ==
                   [DateTime(2024, 1, 1, 0, 0), DateTime(2024, 1, 1, 0, 5)]
         end
@@ -244,14 +244,14 @@ end
     m = _single_meta()
     entry = outputs_model(m, "model")
     set_outputs_axis!(
-        entry, "ThermalStandard", _with(outputs_axis(entry, "ThermalStandard"); length = 0),
+        entry, "Compressor", _with(outputs_axis(entry, "Compressor"); length = 0),
     )
     dir = mktempdir()
     IS.write_outputs(dir, m; axis_data = simulation_axis_data(m), values = _all_values(m),
         tables = _all_tables(m), systems = _bundle_systems(m))
     a = IS.open_outputs_reader(dir)
-    @test size(IS.read_axis_data(a, "model", "ThermalStandard").ids) == (1, 0)
-    @test size(IS.read_axis_data(a, "model", "ThermalStandard").labels) == (1, 0)
+    @test size(IS.read_axis_data(a, "model", "Compressor").ids) == (1, 0)
+    @test size(IS.read_axis_data(a, "model", "Compressor").labels) == (1, 0)
 end
 
 struct _FailingSystem end
@@ -305,7 +305,7 @@ end
     IS.write_execution!(w, "model", _KEY, fill(4.0, 48, 76), 2)
     flush(w)
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
-        a = read(f["/model/datasets/ActivePowerVariable__ThermalStandard"])
+        a = read(f["/model/datasets/FlowVariable__Compressor"])
         @test all(a[:, :, 2] .== 4.0)
     end
     IS.write_table!(w, "model", "optimizer_stats",
@@ -430,7 +430,7 @@ end
     for i in 1:6
         IS.write_execution!(w, "model", _KEY, fill(1.0, 48, 76), i)
     end
-    @test_throws "dataset ActivePowerVariable__ThermalStandard lacks executions [7]" IS.finalize!(
+    @test_throws "dataset FlowVariable__Compressor lacks executions [7]" IS.finalize!(
         w; status = success)
     IS.write_execution!(w, "model", _KEY, fill(1.0, 48, 76), 7)
     @test_throws "bundle directory" IS.finalize!(w; status = success)
