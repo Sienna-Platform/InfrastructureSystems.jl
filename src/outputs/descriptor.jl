@@ -1,13 +1,11 @@
 "Upper bound of the byte size of one dataset chunk."
 const MAX_CHUNK_BYTES = 1024 * 1024
 
+_initial_chunk(axis::OutputAxis) = max(axis_length(axis), 1)
+_initial_chunk(::ExecutionAxis) = 1
+
 function _chunk_shape(axes::Vector{<:OutputAxis}, itemsize::Int)
-    chunks = Int[max(axis_length(axis), 1) for axis in axes]
-    for (i, axis) in enumerate(axes)
-        if is_append_axis(axis)
-            chunks[i] = 1
-        end
-    end
+    chunks = Int[_initial_chunk(axis) for axis in axes]
     shrinkable = [i for (i, axis) in enumerate(axes) if !is_append_axis(axis)]
     sort!(shrinkable; by = i -> (!shrinks_first(axes[i]), i))
     for i in shrinkable

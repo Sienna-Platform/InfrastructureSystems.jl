@@ -156,13 +156,24 @@ function _check_range(r::UnitRange{Int}, n::Int)
     return
 end
 
+# Element type of the array that read_dataset returns for each dtype.
+function _decoded_type(dtype::String)
+    if dtype == "bool"
+        return Bool
+    end
+    return _DTYPES[dtype][1]
+end
+
 # The writer stores bool as UInt8.
-function _decode(dtype::String, v)
+function _decode_column(dtype::String, v)
     if dtype == "bool"
         return Bool.(v)
     end
     return v
 end
+
+_decode(::Type{Bool}, v) = map(Bool, v)
+_decode(::Type{T}, v) where {T} = v
 
 # The stored shape and element type match the document.
 function _check_stored(
@@ -198,7 +209,8 @@ end
 Read one dataset in Julia order (the reverse of the document `axes`). `axis_names` lists
 the axis names in the same order. `execution` (`Colon`, `Int`, or `UnitRange`) selects along
 the execution axis only. An `Int` removes that axis from the result. Bool datasets return
-`Bool`.
+`Bool`. The element type of the array depends on the document dtype, so the return type
+is not concrete. Use the method with a leading `T` for a concrete return type.
 """
 function read_dataset(
     reader::OutputsReader,
@@ -209,8 +221,45 @@ function read_dataset(
     execution = Colon(),
 )
     key = (String(entry_type), String(component_type), String(meta))
+    dtype = _find_dataset(_find_model(reader.document, model_name), key).dtype
+    return read_dataset(
+        _decoded_type(dtype),
+        reader,
+        model_name,
+        entry_type,
+        component_type;
+        meta = meta,
+        execution = execution,
+    )
+end
+
+"""
+    read_dataset(T, reader, model_name, entry_type, component_type; meta = "", execution = Colon())
+        -> (array, axis_names)
+
+Same as the method without `T`. `T` is the element type of the returned array
+(`Float64` for dtype `f64`, `Bool` for dtype `bool`). The method throws if `T` does not match
+the document dtype.
+"""
+function read_dataset(
+    ::Type{T},
+    reader::OutputsReader,
+    model_name::AbstractString,
+    entry_type::AbstractString,
+    component_type::AbstractString;
+    meta::AbstractString = "",
+    execution = Colon(),
+) where {T}
+    key = (String(entry_type), String(component_type), String(meta))
     model = _find_model(reader.document, model_name)
     dataset = _find_dataset(model, key)
+    if _decoded_type(dataset.dtype) !== T
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $key has dtype $(dataset.dtype), not element type $T",
+            ),
+        )
+    end
     names_julia = reverse(dataset.axes)
     idx = Any[Colon() for _ in names_julia]
     keep = trues(length(names_julia))
@@ -231,7 +280,7 @@ function read_dataset(
         _check_stored(model_name, key, dataset, h5_dataset, expected)
         return h5_dataset[idx...]
     end
-    return _decode(dataset.dtype, arr), names_julia[keep]
+    return _decode(T, arr)::Array{T}, names_julia[keep]
 end
 
 "Return the columns of the table `table_name` of the model `model_name` as a `NamedTuple` of vectors."
@@ -249,7 +298,7 @@ function read_table(
     end
     return NamedTuple{Tuple(Symbol(column.name) for column in table.columns)}(
         Tuple(
-            _decode(column.dtype, v) for
+            _decode_column(column.dtype, v) for
             (column, v) in zip(table.columns, column_values)
         ),
     )

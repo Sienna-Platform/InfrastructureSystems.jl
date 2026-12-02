@@ -35,6 +35,17 @@ function _find_axis(model::OutputsModel, name::AbstractString)
     return model.axes[i]
 end
 
+function _lookup_axis(
+    by_name::Dict{String, OutputAxis},
+    model::OutputsModel,
+    name::AbstractString,
+)
+    if !haskey(by_name, name)
+        throw(ArgumentError("model $(model.name): unknown axis $name"))
+    end
+    return by_name[name]
+end
+
 function _find_dataset(model::OutputsModel, key::Tuple)
     i = findfirst(dataset -> dataset_key(dataset) == key, model.datasets)
     if isnothing(i)
@@ -45,7 +56,8 @@ end
 
 # The axes of the dataset in storage order, as the document `axes` list them.
 function _dataset_axes(model::OutputsModel, dataset::OutputDataset)
-    return OutputAxis[_find_axis(model, name) for name in dataset.axes]
+    by_name = Dict{String, OutputAxis}(axis_name(axis) => axis for axis in model.axes)
+    return OutputAxis[_lookup_axis(by_name, model, name) for name in dataset.axes]
 end
 
 # Size of the dataset in Julia order: the reverse of the document `axes`.

@@ -125,18 +125,22 @@ function _check_dataset(model_name::String, model::OutputsModel, dataset::Output
     return
 end
 
-function _check_table(model_name::String, table::OutputTable)
+function _check_unique(message::AbstractString, names)
     seen = Set{String}()
-    for column in table.columns
-        if column.name in seen
-            throw(
-                ArgumentError(
-                    "model $model_name: table $(table.name) has a duplicate column name \"$(column.name)\"",
-                ),
-            )
+    for name in names
+        if name in seen
+            throw(ArgumentError("$message \"$name\""))
         end
-        push!(seen, column.name)
+        push!(seen, name)
     end
+    return
+end
+
+function _check_table(model_name::String, table::OutputTable)
+    _check_unique(
+        "model $model_name: table $(table.name) has a duplicate column name",
+        (column.name for column in table.columns),
+    )
     return
 end
 
@@ -175,14 +179,10 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
             ),
         )
     end
-    seen_axes = Set{String}()
-    for axis in model.axes
-        name = axis_name(axis)
-        if name in seen_axes
-            throw(ArgumentError("model $model_name: duplicate axis name \"$name\""))
-        end
-        push!(seen_axes, name)
-    end
+    _check_unique(
+        "model $model_name: duplicate axis name",
+        (axis_name(axis) for axis in model.axes),
+    )
     _check_realized_values(model_name, model)
     seen = Set{Tuple{String, String, String}}()
     paths = Dict{String, Tuple{String, String, String}}()
@@ -203,16 +203,11 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
         end
         paths[path] = key
     end
-    seen_tables = Set{String}()
+    _check_unique(
+        "model $model_name: duplicate table name",
+        (table.name for table in model.tables),
+    )
     for table in model.tables
-        if table.name in seen_tables
-            throw(
-                ArgumentError(
-                    "model $model_name: duplicate table name \"$(table.name)\"",
-                ),
-            )
-        end
-        push!(seen_tables, table.name)
         _check_table(model_name, table)
     end
     return
@@ -262,12 +257,8 @@ function validate_document(doc::OutputsDocument)
             end
         end
     end
-    seen_models = Set{String}()
+    _check_unique("document: duplicate model name", (model.name for model in doc.models))
     for model in doc.models
-        if model.name in seen_models
-            throw(ArgumentError("document: duplicate model name \"$(model.name)\""))
-        end
-        push!(seen_models, model.name)
         _check_model(doc, model)
     end
     return

@@ -67,13 +67,13 @@ end
 
 function _check_axis_set(doc::OutputsDocument, axis_data)
     for (model_name, name) in keys(axis_data)
-        i = findfirst(model -> model.name == model_name, doc.models)
-        if isnothing(i) || !_has_axis(doc.models[i], name)
+        model = _find_model(doc, model_name)
+        if !_has_axis(model, name)
             throw(
                 ArgumentError("model $model_name: axis data name \"$name\" names no axis"),
             )
         end
-        if !takes_axis_data(_find_axis(doc.models[i], name))
+        if !takes_axis_data(_find_axis(model, name))
             throw(
                 ArgumentError("model $model_name: axis \"$name\" takes no axis data"),
             )
@@ -299,11 +299,7 @@ function _record(
     return w.datasets[record_key]
 end
 
-function _convert_values(::Type{T}, values::AbstractArray) where {T}
-    return T.(values)
-end
-
-_convert_values(::Type{T}, values::Array{T}) where {T} = values
+_convert_values(::Type{T}, values::AbstractArray) where {T} = convert(Array{T}, values)
 
 """
     write_execution!(w, model_name, key, values, execution_index)

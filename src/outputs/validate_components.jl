@@ -14,7 +14,7 @@ function output_label(a::SupplementalAttribute)
     )
 end
 
-function _resolve_id(data::SystemData, id::Int, where_::String)
+function _resolve_id(data::SystemData, id::Int, model_name, name, j::Int)
     # Components and supplemental attributes share one id stream, so an id names one object.
     if haskey(data.component_ids, id)
         return get_component(data, id)
@@ -23,10 +23,12 @@ function _resolve_id(data::SystemData, id::Int, where_::String)
     end
     throw(
         ArgumentError(
-            "$where_: id $id is neither a component nor a supplemental attribute of the System",
+            "$(_column_where(model_name, name, j)): id $id is neither a component nor a supplemental attribute of the System",
         ),
     )
 end
+
+_column_where(model_name, name, j) = "model $model_name axis $name column $j"
 
 function _check_column(
     model_name::AbstractString,
@@ -38,12 +40,11 @@ function _check_column(
 )
     for i in axes(ids, 2)
         id = ids[j, i]
-        where_ = "model $model_name axis $name column $j"
-        label = output_label(_resolve_id(data, id, where_))
+        label = output_label(_resolve_id(data, id, model_name, name, j))
         if label != labels[j, i]
             throw(
                 ArgumentError(
-                    "$where_: id $id is named $label in the System, label is $(labels[j, i])",
+                    "$(_column_where(model_name, name, j)): id $id is named $label in the System, label is $(labels[j, i])",
                 ),
             )
         end
