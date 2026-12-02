@@ -93,6 +93,7 @@ $(TYPEDFIELDS)
     EnergyInputCurve(value_curve, energy_input_units, energy_input_cost, startup_energy_input_offtake, vom_cost)
     EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost)
     EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, startup_energy_input_offtake, vom_cost)
+    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, startup_energy_input_offtake, vom_cost, energy_input_type)
     EnergyInputCurve(; value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_time_series, startup_energy_input_offtake, vom_cost, energy_input_type)
 
 Representation of the variable operation cost of a power plant in terms of the energy it
@@ -205,17 +206,36 @@ EnergyInputCurve(
 
 EnergyInputCurve(
     value_curve::T,
+    power_units::U,
+    energy_input_units::Unitful.Units,
+    energy_input_cost::Union{Real, TimeSeriesKey},
+    startup_energy_input_offtake::LinearCurve,
+    vom_cost::LinearCurve,
+) where {T <: ValueCurve, U <: AbstractUnitSystem} = EnergyInputCurve(
+    value_curve,
+    power_units,
+    energy_input_units,
+    energy_input_cost,
+    startup_energy_input_offtake,
+    vom_cost,
+    EnergyInputType.FUEL,
+)
+
+EnergyInputCurve(
+    value_curve::T,
     ::U,
     energy_input_units::Unitful.Units,
     energy_input_cost::Union{Real, TimeSeriesKey},
     startup_energy_input_offtake::LinearCurve,
     vom_cost::LinearCurve,
+    energy_input_type::EnergyInputType.Value,
 ) where {T <: ValueCurve, U <: AbstractUnitSystem} =
     EnergyInputCurve{T, U, _energy_input_rate_type(energy_input_units)}(;
         value_curve,
         _energy_input_cost_kwargs(energy_input_cost)...,
         startup_energy_input_offtake,
         vom_cost,
+        energy_input_type,
     )
 
 function EnergyInputCurve(;

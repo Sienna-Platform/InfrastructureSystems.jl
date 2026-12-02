@@ -527,6 +527,15 @@ end
         energy_input_type = IS.EnergyInputType.HEAT,
     )
     @test IS.get_energy_input_type(heat) == IS.EnergyInputType.HEAT
+    @test IS.EnergyInputCurve(
+        vc,
+        IS.SystemBaseUnit(),
+        mmbtu,
+        0.0,
+        IS.LinearCurve(0.0),
+        IS.LinearCurve(0.0),
+        IS.EnergyInputType.HEAT,
+    ) == heat
     @test heat != IS.EnergyInputCurve(vc, IS.SystemBaseUnit(), mmbtu, 0.0)
 
     data = IS.serialize(heat)
