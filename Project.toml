@@ -75,4 +75,4 @@ ZipArchives = "2.6.0"
 julia = "^1.10"
 
 [sources]
-InfrastructureOutputSchemas = {url = "https://github.com/Sienna-Platform/PowerAnalytics.jl", rev = "jd/outputs-units-split", subdir = "InfrastructureOutputSchemas.jl"}
+InfrastructureOutputSchemas = {url = "https://github.com/Sienna-Platform/PowerAnalytics.jl", rev = "jd/outputs", subdir = "InfrastructureOutputSchemas.jl"}
