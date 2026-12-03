@@ -433,6 +433,8 @@ $(TYPEDSIGNATURES)
 Convert an [`EnergyInputCurve`](@ref) with a scalar `energy_input_cost` into the equivalent
 [`CostCurve`](@ref) by multiplying the value curve through by the energy input cost. The unit
 system and the (already-in-currency) `vom_cost` carry over unchanged.
+Fuel and heat inputs both have a price, so the result is the same currency cost for either
+`energy_input_type`; the input type and `energy_input_units` do not carry over.
 
 Throws an `ArgumentError` if `energy_input_cost` is a [`TimeSeriesKey`](@ref) rather than a
 scalar, or if `startup_energy_input_offtake` is nonzero — a `CostCurve` cannot represent it.

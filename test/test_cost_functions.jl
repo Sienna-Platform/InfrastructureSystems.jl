@@ -1036,6 +1036,12 @@ end
     # vom_cost is already in currency, so it carries over untouched
     @test IS.get_vom_cost(cc) == IS.get_vom_cost(fc)
 
+    # A priced heat input converts like fuel; only the input type is dropped
+    heat = IS.EnergyInputCurve(IS.QuadraticCurve(2.0, 3.0, 4.0), IS.NU,
+        IS.CommodityUnits.MMBtu, 12.5, IS.LinearCurve(0.0), IS.LinearCurve(7.0),
+        IS.EnergyInputType.HEAT)
+    @test IS.CostCurve(heat) == cc
+
     # The unit system is preserved
     for units in (IS.NU, IS.SU, IS.CU)
         @test IS.get_power_units(
