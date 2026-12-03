@@ -1583,10 +1583,11 @@ function infrastore_build_forecast_reader(
     resolution::Dates.Period,
     name::Union{Nothing, AbstractString} = nothing,
     features::Union{Nothing, Dict} = nothing,
+    interval::Union{Nothing, Dates.Period} = nothing,
     lazy::Bool = false,
 ) where {T <: Forecast}
     inner = InfraStore.build_forecast_reader(store.inner, _tss_forecast_type(T);
-        resolution = resolution, name = name, features = features)
+        resolution = resolution, name = name, features = features, interval = interval)
     tss_entries = InfraStore.forecast_entries(inner)
     metas = _infrastore_reader_metadata(store, Int64[e.id for e in tss_entries])
     n = length(tss_entries)
