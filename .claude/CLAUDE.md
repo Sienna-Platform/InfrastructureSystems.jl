@@ -37,6 +37,22 @@ PowerSystemsInvestmentsPortfolios does not call them yet.
 The Sienna archive container and the array-only store writer: `.claude/rules/sienna-archive.md`
 (loads when you read or edit `src/sienna_archive.jl` or `src/infrastore.jl`).
 
+## Outputs Artifact (`src/outputs/`)
+
+IS owns the outputs artifact (`outputs.json`, `outputs.h5`, and the system bundles), because
+outputs are also inputs. An application writes its outputs with `OutputsWriter`. Any other
+application reads them back as inputs with `OutputsReader`, with no dependency on the producer.
+
+- The format is domain-neutral, like the rest of IS. It names no power quantity. Key-type traits
+  in `IS.Optimization` (`output_unit_system`, `quantity_kind`, `natural_units`) supply the units.
+- `validate_components` checks the component ids of an artifact against a `SystemData`, so a
+  consumer can confirm that the outputs match its system.
+- `openapi_serde.jl` is the only file that names `InfrastructureOutputSchemas`. All other IS
+  logic uses the IS types (`OutputsDocument`, `OutputsModel`, the axis and dataset types).
+- `[sources]` pins `InfrastructureOutputSchemas` to a PowerAnalytics.jl branch. Repoint it to a
+  commit when that branch merges.
+- Terms and the call diagram: `docs/src/dev_guide/outputs.md`.
+
 ## Units Layer (RelativeUnits)
 
 IS provides unit-system *plumbing* only — SU/CU/NU acquire domain meaning in PowerSystems.jl.
