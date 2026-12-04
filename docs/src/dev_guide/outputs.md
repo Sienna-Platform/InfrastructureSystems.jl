@@ -61,7 +61,6 @@ Read
 | table           | A set of 1-D columns with one length                                                |
 | dataset key     | The tuple `(entry_type, component_type, meta)` that identifies a dataset in a model |
 | axis name       | The string that identifies an axis in a model                                       |
-| key type        | A subtype of `IS.Optimization.OptimizationKeyType`                                  |
 | id              | The integer id of a component or of a supplemental attribute in its system          |
 | uuid            | The UUID of a system                                                                |
 | execution index | The position on the execution axis, from 1                                          |
@@ -80,12 +79,6 @@ IS derives the axis `kind`, `group`, and `path` from the other fields, so a prod
 using InfrastructureSystems, Dates, Test
 const IS = InfrastructureSystems
 
-struct ExampleFlowVariable <: IS.Optimization.VariableType end
-IS.Optimization.output_unit_system(::Type{ExampleFlowVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{ExampleFlowVariable}) = "VolumeFlow"
-IS.Optimization.natural_units(::Type{ExampleFlowVariable}) = "m3/s"
-struct ExamplePipe end
-
 dir = mktempdir()
 source_data_uuid = "11111111-2222-3333-4444-555555555555"
 bundle = "system-1"
@@ -96,7 +89,9 @@ pipe_axis = IS.ComponentAxis([IS.ComponentAxisColumn("ExamplePipe", false)], 2)
 
 # 2. Declare one dataset. It names its axes in storage order.
 dataset = IS.dataset_descriptor(
-    ExampleFlowVariable, ExamplePipe, "", IS.OutputAxis[time_axis, pipe_axis],
+    "variables", "ExampleFlowVariable", "ExamplePipe", "",
+    IS.OutputAxis[time_axis, pipe_axis];
+    quantity_kind = "VolumeFlow", unit_system = IS.NU, natural_units = "m3/s",
 )
 
 # 3. Put the model in a document.
@@ -136,4 +131,4 @@ read_values, axis_names =
 ```
 
 `test/test_outputs_example.jl` runs this code.
-A producer that has a key type builds the dataset of step 2 with `IS.dataset_descriptor(T, U, meta, axes)`.
+A producer that has its own key types (for example InfrastructureOptimizationModels) maps each key type to these plain values.

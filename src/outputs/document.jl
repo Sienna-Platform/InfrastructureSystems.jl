@@ -206,12 +206,24 @@ function with_status(
 end
 
 """
-Return the `units` string of the output schema for a unit system and a key type.
+Return the `units` string of the output schema for a unit system. A natural units entry
+must give its `natural_units`; `entry_type` names the entry in the error.
 """
 function output_units end
-output_units(::SystemBaseUnit, ::Type) = "pu"
-output_units(::ComponentBaseUnit, ::Type) = "pu"
-output_units(::NaturalUnit, ::Type{T}) where {T} = Optimization.natural_units(T)
+output_units(::SystemBaseUnit, ::AbstractString, ::AbstractString) = "pu"
+output_units(::ComponentBaseUnit, ::AbstractString, ::AbstractString) = "pu"
+function output_units(
+    ::NaturalUnit,
+    natural_units::AbstractString,
+    entry_type::AbstractString,
+)
+    if isempty(natural_units)
+        throw(
+            ArgumentError("$entry_type is in natural units and gives no `natural_units`."),
+        )
+    end
+    return String(natural_units)
+end
 
 """
 Return the dataset key `(entry_type, component_type, meta)` of the dataset. The component type is `""` when

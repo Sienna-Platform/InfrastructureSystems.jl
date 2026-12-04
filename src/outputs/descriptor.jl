@@ -22,60 +22,41 @@ function _chunk_shape(axes::Vector{<:OutputAxis}, itemsize::Int)
 end
 
 """
-Build the `OutputDataset` of the key type `T`, the component type `U`, and `meta`.
-The key type traits give the container, quantity kind, and units. `axes` gives the axes of
-the dataset in storage order. The chunk size is 1 on an append axis and at least 1 on every
-axis. A chunk holds at most `MAX_CHUNK_BYTES`: the axes that `shrinks_first` marks shrink
-first, then the other non-append axes in order.
+Build the `OutputDataset` of one entry. `container` is the output container name (for
+example `"variables"`). `entry_type`, `component_type`, and `meta` give the dataset key; use
+`""` for a dataset that has no component. `axes` gives the axes of the dataset in storage
+order. `unit_system` is `IS.SU`, `IS.CU`, or `IS.NU`; `natural_units` gives the
+`allowed_units` entry (for example `"rad"`) and is required only for `IS.NU`. The chunk size
+is 1 on an append axis and at least 1 on every axis. A chunk holds at most
+`MAX_CHUNK_BYTES`: the axes that `shrinks_first` marks shrink first, then the other
+non-append axes in order.
 """
 function dataset_descriptor(
-    ::Type{T},
-    ::Type{U},
+    container::AbstractString,
+    entry_type::AbstractString,
+    component_type::AbstractString,
     meta::AbstractString,
     axes::Vector{<:OutputAxis};
+    quantity_kind::AbstractString,
+    unit_system,
+    natural_units::AbstractString = "",
     dtype::String = "f64",
     filters::Vector{String} = ["shuffle", "deflate:3"],
-) where {T <: Optimization.OptimizationKeyType, U}
-    return _dataset_descriptor(T, string(nameof(U)), meta, axes, dtype, filters)
-end
-
-"""
-Build the `OutputDataset` of the key type `T` and `meta` for a dataset that has no
-component (`component_type` is `""`). Other arguments follow the component method.
-"""
-function dataset_descriptor(
-    ::Type{T},
-    meta::AbstractString,
-    axes::Vector{<:OutputAxis};
-    dtype::String = "f64",
-    filters::Vector{String} = ["shuffle", "deflate:3"],
-) where {T <: Optimization.OptimizationKeyType}
-    return _dataset_descriptor(T, "", meta, axes, dtype, filters)
-end
-
-function _dataset_descriptor(
-    ::Type{T},
-    component_type::String,
-    meta::AbstractString,
-    axes::Vector{<:OutputAxis},
-    dtype::String,
-    filters::Vector{String},
-) where {T <: Optimization.OptimizationKeyType}
+)
     if !haskey(_DTYPES, dtype)
         throw(ArgumentError("unknown dtype \"$dtype\""))
     end
-    unit_system = Optimization.output_unit_system(T)
     return OutputDataset(
-        Optimization.container_name(T),
-        string(nameof(T)),
-        component_type,
+        String(container),
+        String(entry_type),
+        String(component_type),
         String(meta),
         String[axis_name(axis) for axis in axes],
         dtype,
         _DTYPES[dtype][2],
-        Optimization.quantity_kind(T),
+        String(quantity_kind),
         unit_system,
-        output_units(unit_system, T),
+        output_units(unit_system, natural_units, entry_type),
         _chunk_shape(axes, sizeof(_DTYPES[dtype][1])),
         filters,
     )

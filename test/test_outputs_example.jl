@@ -1,8 +1,3 @@
-struct ExampleFlowVariable <: IS.Optimization.VariableType end
-IS.Optimization.output_unit_system(::Type{ExampleFlowVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{ExampleFlowVariable}) = "VolumeFlow"
-IS.Optimization.natural_units(::Type{ExampleFlowVariable}) = "m3/s"
-struct ExamplePipe end
 
 @testset "outputs example: write one model and read it" begin
     dir = mktempdir()
@@ -15,7 +10,9 @@ struct ExamplePipe end
 
     # 2. Declare one dataset. It names its axes in storage order.
     dataset = IS.dataset_descriptor(
-        ExampleFlowVariable, ExamplePipe, "", IS.OutputAxis[time_axis, pipe_axis],
+        "variables", "ExampleFlowVariable", "ExamplePipe", "",
+        IS.OutputAxis[time_axis, pipe_axis];
+        quantity_kind = "VolumeFlow", unit_system = IS.NU, natural_units = "m3/s",
     )
 
     # 3. Put the model in a document.

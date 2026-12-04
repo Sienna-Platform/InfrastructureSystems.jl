@@ -7,35 +7,21 @@ _desc_horizon_axis(n) = IS.HorizonAxis(Dates.Hour(1), n)
 _desc_component_axis(type, n) = IS.ComponentAxis([IS.ComponentAxisColumn(type, true)], n)
 _desc_label_axis(name, n) = IS.LabelAxis(name, fill("a", n))
 
-@testset "outputs descriptor: entry built from the traits" begin
-    struct DescFlow <: IS.Optimization.VariableType end
-    struct DescAngle <: IS.Optimization.AuxVariableType end
-    IS.Optimization.output_unit_system(::Type{DescFlow}) = IS.SU
-    IS.Optimization.quantity_kind(::Type{DescFlow}) = "MassFlowRate"
-    IS.Optimization.output_unit_system(::Type{DescAngle}) = IS.NU
-    IS.Optimization.quantity_kind(::Type{DescAngle}) = "Angle"
-    IS.Optimization.natural_units(::Type{DescAngle}) = "rad"
-    d = IS.dataset_descriptor(
-        DescFlow,
-        IS.TestComponent,
-        "",
+@testset "outputs descriptor: entry built from plain values" begin
+    d = IS.dataset_descriptor("variables", "DescFlow", "TestComponent", "",
         IS.OutputAxis[
             _desc_execution_axis(7),
             _desc_component_axis("TestComponent", 76),
             _desc_horizon_axis(48),
-        ],
-    )
-    @test_throws r"unknown dtype \"f16\"" IS.dataset_descriptor(
-        DescFlow,
-        IS.TestComponent,
-        "",
+        ]; quantity_kind = "MassFlowRate", unit_system = IS.SU)
+    @test_throws r"unknown dtype \"f16\"" IS.dataset_descriptor("variables", "DescFlow",
+        "TestComponent", "",
         IS.OutputAxis[
             _desc_execution_axis(7),
             _desc_component_axis("TestComponent", 76),
             _desc_horizon_axis(48),
-        ];
-        dtype = "f16",
-    )
+        ]; quantity_kind = "MassFlowRate", unit_system = IS.SU,
+        dtype = "f16")
     @test d.container == "variables" &&
           IS.dataset_key(d) == ("DescFlow", "TestComponent", "")
     @test IS.unit_system_name(d.unit_system) == "SYSTEM_BASE" && d.units == "pu"
@@ -44,71 +30,67 @@ _desc_label_axis(name, n) = IS.LabelAxis(name, fill("a", n))
     @test d.chunks == [1, 76, 48] && d.fill_value == "NaN"
     @test d.axes == ["execution", "TestComponent", "horizon"]
     @test IS.dataset_path("Plan", d) == "/Plan/datasets/DescFlow__TestComponent"
-    a = IS.dataset_descriptor(
-        DescAngle,
-        IS.TestComponent,
-        "",
-        IS.OutputAxis[_desc_time_axis(24), _desc_component_axis("TestComponent", 73)],
-    )
+    a = IS.dataset_descriptor("aux_variables", "DescAngle", "TestComponent", "",
+        IS.OutputAxis[_desc_time_axis(24), _desc_component_axis("TestComponent", 73)];
+        quantity_kind = "Angle", unit_system = IS.NU, natural_units = "rad")
     @test a.container == "aux_variables" &&
           IS.unit_system_name(a.unit_system) == "NATURAL_UNITS" && a.units == "rad"
     @test a.chunks == [24, 73]
-    i = IS.dataset_descriptor(
-        DescFlow,
-        IS.TestComponent,
-        "m",
-        [_desc_time_axis(3)];
-        dtype = "i64",
-    )
+    i = IS.dataset_descriptor("variables", "DescFlow", "TestComponent", "m",
+        [_desc_time_axis(3)]; quantity_kind = "MassFlowRate", unit_system = IS.SU,
+        dtype = "i64")
     @test i.fill_value === Int64(0) &&
           IS.dataset_path("x", i) == "/x/datasets/DescFlow__TestComponent__m"
-    b = IS.dataset_descriptor(
-        DescFlow,
-        IS.TestComponent,
-        "",
-        [_desc_time_axis(3)];
-        dtype = "bool",
-    )
+    b = IS.dataset_descriptor("variables", "DescFlow", "TestComponent", "",
+        [_desc_time_axis(3)]; quantity_kind = "MassFlowRate", unit_system = IS.SU,
+        dtype = "bool")
     @test b.fill_value === false
-    struct DescNoUnits <: IS.Optimization.VariableType end
-    IS.Optimization.output_unit_system(::Type{DescNoUnits}) = IS.NU
-    IS.Optimization.quantity_kind(::Type{DescNoUnits}) = "Money"
-    @test_throws ArgumentError IS.dataset_descriptor(
-        DescNoUnits,
-        IS.TestComponent,
-        "",
-        [_desc_time_axis(1)],
-    )
+    @test_throws ArgumentError IS.dataset_descriptor("variables", "DescNoUnits",
+        "TestComponent", "",
+        [_desc_time_axis(1)]; quantity_kind = "Money", unit_system = IS.NU)
 end
 
-struct NoUnitsVariable <: IS.Optimization.VariableType end
-IS.Optimization.output_unit_system(::Type{NoUnitsVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{NoUnitsVariable}) = "Dimensionless"
-
-@testset "a natural units key type without natural_units is an error" begin
+@testset "a natural units entry without natural_units is an error" begin
     @test_throws r"NoUnitsVariable" IS.dataset_descriptor(
-        NoUnitsVariable, "", [_desc_time_axis(2)],
+        "variables",
+        "NoUnitsVariable",
+        "",
+        "",
+        [_desc_time_axis(2)];
+        quantity_kind = "Dimensionless",
+        unit_system = IS.NU,
     )
 end
 
 @testset "outputs descriptor: no component and zero-length axes" begin
-    struct DescFlag <: IS.Optimization.AuxVariableType end
-    IS.Optimization.output_unit_system(::Type{DescFlag}) = IS.NU
-    IS.Optimization.quantity_kind(::Type{DescFlag}) = "Dimensionless"
-    IS.Optimization.natural_units(::Type{DescFlag}) = "1"
-    d = IS.dataset_descriptor(DescFlag, "", [_desc_time_axis(24)]; dtype = "bool")
+    d = IS.dataset_descriptor(
+        "aux_variables",
+        "DescFlag",
+        "",
+        "",
+        [_desc_time_axis(24)];
+        quantity_kind = "Dimensionless",
+        unit_system = IS.NU,
+        natural_units = "1",
+        dtype = "bool",
+    )
     @test IS.dataset_key(d)[2] == "" && IS.dataset_path("ss", d) == "/ss/datasets/DescFlag"
     @test IS.dataset_name(d) == "DescFlag"
     j = InfrastructureOutputSchemas.encode(IS.to_openapi(d, "ss"))
     @test !haskey(j, "component_type")
-    m = IS.dataset_descriptor(DescFlag, "m", [_desc_time_axis(24)])
-    @test IS.dataset_path("ss", m) == "/ss/datasets/DescFlag__m"
-    z = IS.dataset_descriptor(
-        DescFlag,
-        IS.TestComponent,
+    m = IS.dataset_descriptor(
+        "aux_variables",
+        "DescFlag",
         "",
-        IS.OutputAxis[_desc_execution_axis(0), _desc_component_axis("TestComponent", 0)],
+        "m",
+        [_desc_time_axis(24)];
+        quantity_kind = "Dimensionless",
+        unit_system = IS.NU,
+        natural_units = "1",
     )
+    @test IS.dataset_path("ss", m) == "/ss/datasets/DescFlag__m"
+    z = IS.dataset_descriptor("aux_variables", "DescFlag", "TestComponent", "",
+        IS.OutputAxis[_desc_execution_axis(0), _desc_component_axis("TestComponent", 0)]; quantity_kind = "Dimensionless", unit_system = IS.NU, natural_units = "1")
     @test z.chunks == [1, 1]
     @test IS._chunk_shape(IS.OutputAxis[_desc_time_axis(0), _desc_label_axis("x", 3)], 8) ==
           [1, 3]
@@ -138,12 +120,8 @@ end
     ch = IS._chunk_shape(IS.OutputAxis[c(65_536) for _ in 1:4], 8)
     @test ch == [1, 1, 2, 65_536] && bytes(ch, 8) <= IS.MAX_CHUNK_BYTES
     @test IS._chunk_shape(IS.OutputAxis[t(312_500)], 8) == [131_072]
-    struct DescBig <: IS.Optimization.VariableType end
-    IS.Optimization.output_unit_system(::Type{DescBig}) = IS.SU
-    IS.Optimization.quantity_kind(::Type{DescBig}) = "MassFlowRate"
-    d = IS.dataset_descriptor(
-        DescBig, IS.TestComponent, "",
-        IS.OutputAxis[x(7), _desc_component_axis("TestComponent", 15_625), h(48)],
-    )
+    d = IS.dataset_descriptor("variables", "DescBig", "TestComponent", "",
+        IS.OutputAxis[x(7), _desc_component_axis("TestComponent", 15_625), h(48)];
+        quantity_kind = "MassFlowRate", unit_system = IS.SU)
     @test d.chunks == [1, 15_625, 8]
 end
