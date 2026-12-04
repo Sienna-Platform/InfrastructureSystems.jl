@@ -28,7 +28,8 @@ end
     model = only(IS.get_models(IS.get_document(a)))
     @test sort!([IS.axis_name(x) for x in IS.get_axes(model)]) ==
           ["Compressor", "CompressorReserve__Compressor", "execution", "horizon"]
-    @test IS.get_document(a).status == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+    @test IS.get_status(IS.get_document(a)) ==
+          IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     @test IS.list_models(a) == ["model"]
     @test _KEY in IS.list_datasets(a, "model")
     @test IS.list_tables(a, "model") == ["optimizer_stats"]
@@ -46,12 +47,13 @@ end
     @test_throws ArgumentError IS.read_dataset(a, "model", "FlowVariable",
         "Compressor"; execution = 8)
     ad = IS.read_axis_data(a, "model", "Compressor")
-    @test size(ad.labels) == (1, 76)
-    @test size(ad.ids) == (1, 76)
+    @test size(IS.get_labels(ad)) == (1, 76)
+    @test size(IS.get_ids(ad)) == (1, 76)
     ex = IS.read_axis_data(a, "model", "execution")
-    @test ex.timestamps == IS.axis_timestamps(outputs_axis(m.models[1], "execution"))
+    @test IS.get_timestamps(ex) ==
+          IS.axis_timestamps(outputs_axis(IS.get_models(m)[1], "execution"))
     @test typeof(IS.get_axis(a, "model", "horizon")) === IS.HorizonAxis
-    @test isempty(IS.read_axis_data(a, "model", "horizon").timestamps)
+    @test isempty(IS.get_timestamps(IS.read_axis_data(a, "model", "horizon")))
     tbl = IS.read_table(a, "model", "optimizer_stats")
     @test tbl.execution == 1:7
     @test length(tbl.objective_value) == 7
@@ -126,7 +128,7 @@ function _with_extras(m::IS.OutputsDocument)
         3,
         [IS.OutputColumn("execution", "i64"), IS.OutputColumn("note", "str")],
     )
-    e2 = _with(e; datasets = vcat(e.datasets, ds), tables = vcat(e.tables, tbl))
+    e2 = _with(e; datasets = vcat(IS.get_datasets(e), ds), tables = vcat(e.tables, tbl))
     return _with(m; models = [e2])
 end
 
@@ -160,7 +162,7 @@ end
     m = _single_meta()
     dir = mktempdir()
     w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
-    for name in values(m.systems)
+    for name in values(IS.get_systems(m))
         mkpath(joinpath(dir, name))
     end
     flush(w)
@@ -171,7 +173,8 @@ end
 
 @testset "outputs reader: a missing system bundle directory is an error" begin
     dir = _written_single_dir()
-    uuid, name = first(IS.read_outputs_document(joinpath(dir, "outputs.json")).systems)
+    uuid, name =
+        first(IS.get_systems(IS.read_outputs_document(joinpath(dir, "outputs.json"))))
     rm(joinpath(dir, name); recursive = true)
     @test_throws ArgumentError IS.open_outputs_reader(dir)
     @test_throws "bundle directory \"$name\"" IS.open_outputs_reader(dir)

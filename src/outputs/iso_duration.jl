@@ -5,7 +5,7 @@ const _ISO_DURATION_REGEX =
 
 const _ISO_MAX_PART = 999_999_999
 
-_capture_value(c) = parse(Int, something(c, "0"))
+_capture_value(c) = parse(Int64, something(c, "0"))
 
 function _iso_part(n::Integer, unit::Char)
     if iszero(n)

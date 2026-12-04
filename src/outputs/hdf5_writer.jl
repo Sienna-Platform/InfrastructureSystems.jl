@@ -232,7 +232,9 @@ function _create_h5(
     catch
         try
             close(f)
-        catch
+        catch e
+            @warn "could not close the outputs HDF5 file $(path) after a failed create" exception =
+                (e, catch_backtrace())
         end
         rethrow()
     end
@@ -493,14 +495,18 @@ function abort!(w::OutputsWriter)
     if _is_running(w.document)
         try
             finalize!(w; status = Simulation.RunStatus.FAILED)
-        catch
+        catch e
+            @warn "outputs writer for $(w.dir): could not mark the run FAILED; outputs.json keeps the status RUNNING" exception =
+                (e, catch_backtrace())
         end
     end
     try
         if isopen(w.file)
             close(w.file)
         end
-    catch
+    catch e
+        @warn "outputs writer for $(w.dir): could not close the HDF5 file" exception =
+            (e, catch_backtrace())
     end
     return
 end

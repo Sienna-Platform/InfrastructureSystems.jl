@@ -24,7 +24,7 @@ function _validate_axis_data(m, data)
     ad = simulation_axis_data(m)
     for (key, n) in (("Compressor", 76), ("CompressorReserve__Compressor", 152))
         ax = ad[("model", key)]
-        nc = size(ax.ids, 1)
+        nc = size(IS.get_ids(ax), 1)
         comps = [IS.get_component(data, i) for i in 1:n]
         ids = Int64[IS.get_id(c) for _ in 1:nc, c in comps]
         labels = String[IS.get_name(c) for _ in 1:nc, c in comps]
@@ -114,9 +114,9 @@ end
     @test !iszero(IS.get_id(attr))
     ad = _validate_axis_data(m, data)
     t = ad[("model", "Compressor")]
-    ids = copy(t.ids)
+    ids = copy(IS.get_ids(t))
     ids[1, 2] = IS.get_id(attr)
-    ad[("model", "Compressor")] = IS.AxisData(ids, t.labels)
+    ad[("model", "Compressor")] = IS.AxisData(ids, IS.get_labels(t))
     dir = mktempdir()
     IS.write_outputs(dir, m; axis_data = ad, systems = _bundle_systems(m),
         values = _all_values(m), tables = _all_tables(m))
@@ -126,7 +126,7 @@ end
         a, "model", data)
     # an id of neither kind
     ids[1, 2] = 100_000
-    ad[("model", "Compressor")] = IS.AxisData(ids, t.labels)
+    ad[("model", "Compressor")] = IS.AxisData(ids, IS.get_labels(t))
     dir = mktempdir()
     IS.write_outputs(dir, m; axis_data = ad, systems = _bundle_systems(m),
         values = _all_values(m), tables = _all_tables(m))
@@ -141,8 +141,8 @@ end
     IS.add_supplemental_attribute!(data, IS.get_component(data, 1), attr)
     ad = _validate_axis_data(m, data)
     t = ad[("model", "Compressor")]
-    ids = copy(t.ids)
-    labels = copy(t.labels)
+    ids = copy(IS.get_ids(t))
+    labels = copy(IS.get_labels(t))
     ids[1, 2] = IS.get_id(attr)
     labels[1, 2] = "fault_1"
     ad[("model", "Compressor")] = IS.AxisData(ids, labels)

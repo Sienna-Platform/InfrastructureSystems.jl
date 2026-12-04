@@ -18,7 +18,7 @@ end
 
 function _fake_axis_data(ax::IS.ComponentAxis)
     n = IS.axis_length(ax)
-    nc = length(ax.columns)
+    nc = length(IS.get_columns(ax))
     ids = repeat(collect(Int64, 1:n)', nc, 1)
     labels = [string("name_", i) for _ in 1:nc, i in 1:n]
     return IS.AxisData(ids, labels)
@@ -26,9 +26,9 @@ end
 
 function simulation_axis_data(m)
     d = Dict{Tuple{String, String}, IS.AxisData}()
-    for model in m.models, ax in model.axes
+    for model in IS.get_models(m), ax in IS.get_axes(model)
         if IS.takes_axis_data(ax)
-            d[(model.name, IS.axis_name(ax))] = _fake_axis_data(ax)
+            d[(IS.get_name(model), IS.axis_name(ax))] = _fake_axis_data(ax)
         end
     end
     return d
@@ -49,8 +49,8 @@ _dtype_zero(::Val{:bool}) = false
 # Zero values for every dataset of `m`, in the form `write_outputs` takes.
 function _all_values(m)
     vals = Dict()
-    for entry in m.models, d in entry.datasets
-        model = entry.name
+    for entry in IS.get_models(m), d in IS.get_datasets(entry)
+        model = IS.get_name(entry)
         dims = Tuple(IS._dataset_dims(IS._dataset_axes(entry, d)))
         vals[(model, IS.dataset_key(d)...)] =
             fill(_dtype_zero(Val(Symbol(d.dtype))), dims)
@@ -67,16 +67,17 @@ _column_fill(::Val{:bool}, n) = falses(n)
 # Placeholder columns for every table of `m`.
 function _all_tables(m)
     tables = Dict()
-    for entry in m.models, t in entry.tables
-        tables[(entry.name, t.name)] = NamedTuple{Tuple(Symbol(c.name) for c in t.columns)}(
-            Tuple(_column_fill(c, t.length) for c in t.columns),
-        )
+    for entry in IS.get_models(m), t in entry.tables
+        tables[(IS.get_name(entry), IS.get_name(t))] =
+            NamedTuple{Tuple(Symbol(IS.get_name(c)) for c in IS.get_columns(t))}(
+                Tuple(_column_fill(c, IS.get_length(t)) for c in IS.get_columns(t)),
+            )
     end
     return tables
 end
 
 # A bundle writer object for every system of `m`.
-_bundle_systems(m) = Dict(uuid => _MockSystem() for uuid in keys(m.systems))
+_bundle_systems(m) = Dict(uuid => _MockSystem() for uuid in keys(IS.get_systems(m)))
 
 @testset "outputs writer: one-shot write then raw read with HDF5" begin
     m = _single_meta()
@@ -97,14 +98,14 @@ _bundle_systems(m) = Dict(uuid => _MockSystem() for uuid in keys(m.systems))
         @test length(f["/model/axes/execution/timestamps"]) == 7
     end
     m2 = IS.read_outputs_document(joinpath(dir, "outputs.json"))
-    @test m2.status == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+    @test IS.get_status(m2) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
 @testset "outputs writer: incremental append, unwritten reads NaN" begin
     m = _single_meta()
     dir = mktempdir()
     w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.RUNNING
     IS.write_execution!(w, "model", _KEY, fill(2.0, 48, 76), 3)
     IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
@@ -180,7 +181,7 @@ end
 @testset "outputs writer: bad layout fails before any file exists" begin
     m = _single_meta()
     ad = simulation_axis_data(m)
-    d0 = outputs_model(m, "model").datasets[1]
+    d0 = IS.get_datasets(outputs_model(m, "model"))[1]
     mk(; dtype = d0.dtype, fill_value = d0.fill_value, filters = d0.filters) =
         _with_dataset(
             m,
@@ -213,13 +214,14 @@ end
     )
         dir = joinpath(mktempdir(), "out")
         w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
-        for name in values(m.systems)
+        for name in values(IS.get_systems(m))
             mkpath(joinpath(dir, name))
         end
         IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
         a = IS.open_outputs_reader(dir)
         axis = IS.get_axis(a, model, key)
-        @test IS.read_axis_data(a, model, key).timestamps == IS.axis_timestamps(axis)
+        @test IS.get_timestamps(IS.read_axis_data(a, model, key)) ==
+              IS.axis_timestamps(axis)
         @test !isempty(IS.axis_timestamps(axis))
         if model == "Emulate"
             @test IS.get_timestamps(IS.read_axis_data(a, model, key))[1:2] ==
@@ -250,8 +252,8 @@ end
     IS.write_outputs(dir, m; axis_data = simulation_axis_data(m), values = _all_values(m),
         tables = _all_tables(m), systems = _bundle_systems(m))
     a = IS.open_outputs_reader(dir)
-    @test size(IS.read_axis_data(a, "model", "Compressor").ids) == (1, 0)
-    @test size(IS.read_axis_data(a, "model", "Compressor").labels) == (1, 0)
+    @test size(IS.get_ids(IS.read_axis_data(a, "model", "Compressor"))) == (1, 0)
+    @test size(IS.get_labels(IS.read_axis_data(a, "model", "Compressor"))) == (1, 0)
 end
 
 struct _FailingSystem end
@@ -262,7 +264,7 @@ end
 @testset "outputs writer: systems path" begin
     m = _single_meta()
     ad = simulation_axis_data(m)
-    uuid, name = first(m.systems)
+    uuid, name = first(IS.get_systems(m))
     vals = merge(_all_values(m), Dict(("model", _KEY...) => rand(48, 76, 7)))
     tbls = _all_tables(m)
     dir = mktempdir()
@@ -274,7 +276,7 @@ end
     dir = mktempdir()
     @test_throws "bundle boom" IS.write_outputs(dir, m; axis_data = ad, values = vals,
         tables = tbls, systems = Dict(uuid => _FailingSystem()))
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.FAILED
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
         @test haskey(f, "/model/datasets")
@@ -332,11 +334,11 @@ end
     for ((model, name), cols) in _all_tables(m)
         IS.write_table!(w, model, name, cols)
     end
-    for name in values(m.systems)
+    for name in values(IS.get_systems(m))
         mkpath(joinpath(dir, name))
     end
     IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
@@ -349,7 +351,7 @@ end
     @test_throws ArgumentError IS.open_outputs_writer(dir, m; axis_data = ad)
     @test_throws joinpath(dir, "outputs.json") IS.open_outputs_writer(
         dir, m; axis_data = ad)
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     rm(joinpath(dir, "outputs.json"))
     @test_throws ArgumentError IS.open_outputs_writer(dir, m; axis_data = ad)
@@ -369,7 +371,7 @@ end
     for ((model, name), cols) in _all_tables(m)
         IS.write_table!(w, model, name, cols)
     end
-    for name in values(m.systems)
+    for name in values(IS.get_systems(m))
         mkpath(joinpath(dir, name))
     end
     json = joinpath(dir, "outputs.json")
@@ -383,9 +385,10 @@ end
         chmod(dir, 0o755)
         @test read(json, String) == before
         @test sort!(readdir(dir)) == sort!(
-            ["outputs.h5", "outputs.json", collect(values(m.systems))...],
+            ["outputs.h5", "outputs.json", collect(values(IS.get_systems(m)))...],
         )
-        @test IS.read_outputs_document(json).status == IS.Simulation.RunStatus.RUNNING
+        @test IS.get_status(IS.read_outputs_document(json)) ==
+              IS.Simulation.RunStatus.RUNNING
         @test w.document.status == IS.Simulation.RunStatus.RUNNING
         @test_throws ArgumentError IS.write_execution!(
             w,
@@ -395,14 +398,16 @@ end
             1,
         )
         IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
-        @test IS.read_outputs_document(json).status == IS.Simulation.RunStatus.FAILED
+        @test IS.get_status(IS.read_outputs_document(json)) ==
+              IS.Simulation.RunStatus.FAILED
         @test w.document.status == IS.Simulation.RunStatus.FAILED
         @test !isopen(w.file)
         # The manifest is replaced, not rewritten in place.
         @test stat(json).inode != inode
     else
         IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
-        @test IS.read_outputs_document(json).status == IS.Simulation.RunStatus.FAILED
+        @test IS.get_status(IS.read_outputs_document(json)) ==
+              IS.Simulation.RunStatus.FAILED
     end
 end
 
@@ -435,11 +440,11 @@ end
     IS.write_execution!(w, "model", _KEY, fill(1.0, 48, 76), 7)
     @test_throws "bundle directory" IS.finalize!(w; status = success)
     @test w.document.status == IS.Simulation.RunStatus.RUNNING && isopen(w.file)
-    for name in values(m.systems)
+    for name in values(IS.get_systems(m))
         mkpath(joinpath(dir, name))
     end
     IS.finalize!(w; status = success)
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
@@ -448,7 +453,7 @@ end
     dir = mktempdir()
     w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
     IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.FAILED
 end
 
@@ -457,7 +462,7 @@ end
     dir = mktempdir()
     @test_throws "never written" IS.write_outputs(dir, m;
         axis_data = simulation_axis_data(m), values = Dict(), tables = Dict())
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.FAILED
 end
 
@@ -467,6 +472,6 @@ end
     w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
     @test IS.abort!(w) === nothing
     @test !isopen(w.file)
-    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.FAILED
 end

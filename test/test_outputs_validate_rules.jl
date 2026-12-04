@@ -720,6 +720,15 @@ end
         ),
     )
     m = _sim_meta()
+    m.systems[uuid] = "Bundle"
+    m.systems[second] = "bundle"
+    _expect_invalid(
+        m,
+        Regex(
+            "systems ($uuid and $second|$second and $uuid) use the same bundle directory \"[Bb]undle\"",
+        ),
+    )
+    m = _sim_meta()
     m.systems[second] = "other-bundle"
     @test IS.validate_document(m) === nothing
     for bad in ("C:foo", "c:")

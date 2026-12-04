@@ -231,14 +231,15 @@ function validate_document(doc::OutputsDocument)
                 ),
             )
         end
-        if haskey(owners, name)
+        key = lowercase(name)
+        if haskey(owners, key)
             throw(
                 ArgumentError(
-                    "systems $(owners[name]) and $uuid use the same bundle directory \"$name\"",
+                    "systems $(owners[key]) and $uuid use the same bundle directory \"$name\"",
                 ),
             )
         end
-        owners[name] = uuid
+        owners[key] = uuid
     end
     if has_simulation(doc)
         for name in get_simulation(doc).execution_order
