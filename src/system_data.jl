@@ -1360,8 +1360,9 @@ Build a [`ForecastReader`](@ref) over every forecast in `data` of
 `time_series_type` (`Deterministic`, `Probabilistic`, `Scenarios`, or
 `DeterministicSingleTimeSeries`; a `Deterministic` reader also includes any
 `DeterministicSingleTimeSeries`). `resolution` is required and pins the reader to
-one forecast resolution; `name` and `features` further narrow the match. All
-matched forecasts must share one window timeline.
+one forecast resolution; `name`, `features`, and `interval` further narrow the match.
+All matched forecasts must share one window timeline, so pass `interval` when `data`
+holds forecasts of one resolution at more than one interval.
 
 The reader serves the simulation pattern "at each window timestamp, get every
 component's forecast": drive it with [`read_forecast_window!`](@ref) and read each
@@ -1382,6 +1383,7 @@ function build_forecast_reader(
     resolution::Dates.Period,
     name::Union{Nothing, AbstractString} = nothing,
     features::Union{Nothing, Dict} = nothing,
+    interval::Union{Nothing, Dates.Period} = nothing,
     lazy::Bool = false,
 ) where {T <: Forecast}
     store = get_data_store(data)
@@ -1393,6 +1395,7 @@ function build_forecast_reader(
         resolution = resolution,
         name = name,
         features = features,
+        interval = interval,
         lazy = lazy,
     )
 end
