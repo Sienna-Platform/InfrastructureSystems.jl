@@ -1,5 +1,5 @@
-# Storage type and default fill value of each dataset dtype. Bool is stored as UInt8; the
-# reader converts it back. Table columns also allow variable-length strings.
+# Storage type and default fill value of each dataset dtype (schema enum `Dtype`). Bool is
+# stored as UInt8; the reader converts it back.
 const _DTYPES = Dict(
     "f64" => (Float64, "NaN"),
     "f32" => (Float32, "NaN"),
@@ -8,12 +8,12 @@ const _DTYPES = Dict(
     "bool" => (UInt8, false),
 )
 
-function _column_storage_type(dtype::String)
-    if dtype == "str"
-        return String
-    end
-    return _DTYPES[dtype][1]
-end
+# Storage type of each table-column dtype (schema enum `ColumnDtype`). A string has no fixed
+# size and no fill value, so only table columns allow "str"; datasets do not.
+const _COLUMN_STORAGE_TYPES =
+    merge(Dict{String, DataType}(k => v[1] for (k, v) in _DTYPES), Dict("str" => String))
+
+_column_storage_type(dtype::String) = _COLUMN_STORAGE_TYPES[dtype]
 
 function _find_model(doc::OutputsDocument, model_name::AbstractString)
     i = findfirst(model -> model.name == model_name, doc.models)
