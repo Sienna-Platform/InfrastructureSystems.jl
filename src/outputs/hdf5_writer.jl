@@ -53,6 +53,8 @@ mutable struct OutputsWriter
     file::HDF5.File
     datasets::Dict{Tuple{String, String, String, String}, DatasetRecord}
     tables_written::Set{Tuple{String, String}}
+    # Hash of the encoded document at open. A copy would double the manifest memory.
+    fingerprint::UInt64
 end
 
 "Hook that writes the bundle of a system into `dir`. Packages that own systems implement it."
@@ -248,7 +250,8 @@ Validate `doc`, create `dir`, write `outputs.json` with status `RUNNING`, and cr
 `(model_name, axis_name)`. It has one entry for each axis where `takes_axis_data` is `true`
 and no other entry. The writer stores the timestamps of a time or execution axis from the
 axis itself. Throw `ArgumentError` when `dir` already holds `outputs.json` or
-`outputs.h5`.
+`outputs.h5`. The writer does not copy `doc`. Do not change `doc` until `finalize!`:
+`finalize!` with `SUCCESSFULLY_FINALIZED` throws `ArgumentError` when `doc` changed.
 """
 function open_outputs_writer(
     dir::AbstractString,
@@ -270,7 +273,14 @@ function open_outputs_writer(
         running = with_status(doc, Simulation.RunStatus.RUNNING)
         write_outputs_document(json_path, running)
         f, records = _create_h5(h5_path, doc, axis_data)
-        return OutputsWriter(String(dir), running, f, records, Set{Tuple{String, String}}())
+        return OutputsWriter(
+            String(dir),
+            running,
+            f,
+            records,
+            Set{Tuple{String, String}}(),
+            hash(_encode_document(running)),
+        )
     catch
         rm(h5_path; force = true)
         rm(json_path; force = true)
@@ -435,9 +445,9 @@ end
 Close the HDF5 file, then rewrite `outputs.json` with `status` and the current time.
 `status` is `SUCCESSFULLY_FINALIZED` or `FAILED`. The writer must have status `RUNNING`.
 `SUCCESSFULLY_FINALIZED` throws `ArgumentError` when a declared dataset or table was never
-written, an execution of a dataset was never written, or a declared system bundle
-directory does not exist. The writer keeps status `RUNNING`
-then, and `finalize!` with `FAILED` stays possible.
+written, an execution of a dataset was never written, a declared system bundle
+directory does not exist, or the document changed after `open_outputs_writer`. The writer
+keeps status `RUNNING` then, and `finalize!` with `FAILED` stays possible.
 When the JSON write fails, the writer keeps status `RUNNING` and `finalize!` can run again.
 """
 function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
@@ -457,6 +467,13 @@ function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
         )
     end
     if status == Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+        if hash(_encode_document(w.document)) != w.fingerprint
+            throw(
+                ArgumentError(
+                    "outputs writer for $(w.dir): the document changed after open_outputs_writer, so outputs.json would not match outputs.h5",
+                ),
+            )
+        end
         unwritten = _unwritten(w)
         for (uuid, name) in w.document.systems
             if !isdir(joinpath(w.dir, name))

@@ -448,6 +448,22 @@ end
           IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
+@testset "outputs writer: SUCCESSFULLY_FINALIZED refuses a document changed after open" begin
+    m = _single_meta()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    entry = outputs_model(m, "model")
+    set_outputs_axis!(
+        entry, "execution", _with(outputs_axis(entry, "execution"); count = 8),
+    )
+    @test_throws "the document changed after open_outputs_writer" IS.finalize!(
+        w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+    @test w.document.status == IS.Simulation.RunStatus.RUNNING && isopen(w.file)
+    IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
+    @test IS.read_outputs_document(joinpath(dir, "outputs.json")).status ==
+          IS.Simulation.RunStatus.FAILED
+end
+
 @testset "outputs writer: FAILED is allowed at any point" begin
     m = _single_meta()
     dir = mktempdir()
