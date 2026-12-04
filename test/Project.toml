@@ -33,4 +33,4 @@ InfrastructureOutputSchemas = {url = "https://github.com/Sienna-Platform/PowerAn
 InfrastructureSystems = {path = ".."}
 
 [compat]
-InfraStore = "0.17"
+InfraStore = "0.18"
