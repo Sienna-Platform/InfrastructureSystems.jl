@@ -168,12 +168,12 @@ end
 
 function to_openapi(dataset::OutputDataset, model_name::AbstractString)
     return InfrastructureOutputSchemas.Dataset(;
-        container = InfrastructureOutputSchemas.Container(dataset.container),
+        container = InfrastructureOutputSchemas.ContainerKind(dataset.container),
         entry_type = dataset.entry_type,
         component_type = _absent_if_empty(dataset.component_type),
         meta = dataset.meta,
         axes = dataset.axes,
-        dtype = InfrastructureOutputSchemas.Dtype(dataset.dtype),
+        dtype = InfrastructureOutputSchemas.DatasetDtype(dataset.dtype),
         fill_value = dataset.fill_value,
         quantity_kind = dataset.quantity_kind,
         unit_system = InfrastructureOutputSchemas.UnitSystem(
@@ -192,7 +192,7 @@ function to_openapi(column::OutputColumn)
     quantity_kind, unit_system, units = _column_units(column.unit_info)
     return InfrastructureOutputSchemas.Column(;
         name = column.name,
-        dtype = InfrastructureOutputSchemas.ColumnDtype(column.dtype),
+        dtype = InfrastructureOutputSchemas.TableDtype(column.dtype),
         quantity_kind = quantity_kind,
         unit_system = unit_system,
         units = units,

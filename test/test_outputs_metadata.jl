@@ -180,7 +180,7 @@ end
         ),
     )
     @test_throws ArgumentError IS.validate_document(bad_dtype)
-    @test_throws r"invalid Dtype value \"f16\"" IS.validate_document(bad_dtype)
+    @test_throws r"invalid DatasetDtype value \"f16\"" IS.validate_document(bad_dtype)
 
     uuid = first(keys(base.systems))
     for bad in ("../x", "/abs", "a/b", "a\\b", ".", "..", "")
