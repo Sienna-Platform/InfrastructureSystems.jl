@@ -3,7 +3,6 @@
 ```@autodocs
 Modules = [InfrastructureSystems,
     InfrastructureSystems.Simulation,
-    InfrastructureSystems.Optimization,
     InfrastructureSystems.RelativeUnits,
     InfrastructureSystems.PerUnit,
     InfrastructureSystems.CommodityUnits,
