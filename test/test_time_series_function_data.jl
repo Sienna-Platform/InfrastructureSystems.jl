@@ -323,15 +323,15 @@ end
             IS.InputOutputCurve(IS.LinearFunctionData(1.0, 2.0)),
         ) == false
 
-        # Propagation through CostCurve and FuelCurve
+        # Propagation through CostCurve and EnergyInputCurve
         cc = IS.CostCurve(ts_io)
         @test IS.is_time_series_backed(cc) == true
         @test IS.get_time_series_key(cc) == forecast_key(IS.LinearFunctionData)
 
-        fc = IS.FuelCurve(ts_io, IS.CommodityUnits.MMBtu, 1.0)
+        fc = IS.EnergyInputCurve(ts_io, IS.CommodityUnits.MMBtu, 1.0)
         @test IS.is_time_series_backed(fc) == true
-        # get_time_series_key is undefined for FuelCurve — resolve through the value
-        # curve (or get_fuel_cost) explicitly.
+        # get_time_series_key is undefined for EnergyInputCurve — resolve through the value
+        # curve (or get_energy_input_cost) explicitly.
         @test_throws ArgumentError IS.get_time_series_key(fc)
         @test IS.get_time_series_key(IS.get_value_curve(fc)) ==
               forecast_key(IS.LinearFunctionData)
@@ -391,7 +391,7 @@ end
         @test IS.get_time_series_key(cc_deser) == lin_key
     end
 
-    @testset "CostCurve and FuelCurve wrapping" begin
+    @testset "CostCurve and EnergyInputCurve wrapping" begin
         ts_io = IS.TimeSeriesInputOutputCurve(
             IS.TimeSeriesLinearFunctionData(forecast_key(IS.LinearFunctionData)),
         )
@@ -400,9 +400,9 @@ end
         @test IS.get_value_curve(cc) === ts_io
         @test IS.get_power_units(cc) == IS.SystemBaseUnit()
 
-        # FuelCurve preserves fuel_cost
-        fc = IS.FuelCurve(ts_io, IS.CommodityUnits.MMBtu, 5.0)
-        @test IS.get_fuel_cost(fc) == 5.0
+        # EnergyInputCurve preserves energy_input_cost
+        fc = IS.EnergyInputCurve(ts_io, IS.CommodityUnits.MMBtu, 5.0)
+        @test IS.get_energy_input_cost(fc) == 5.0
     end
 end
 

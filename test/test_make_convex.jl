@@ -245,8 +245,8 @@
         end
     end
 
-    @testset "Test increasing_curve_convex_approximation for FuelCurve" begin
-        # Convex FuelCurve - should return unchanged
+    @testset "Test increasing_curve_convex_approximation for EnergyInputCurve" begin
+        # Convex EnergyInputCurve - should return unchanged
         pld_convex = IS.PiecewiseLinearData([
             (x = 0.0, y = 0.0),
             (x = 1.0, y = 1.0),
@@ -254,21 +254,22 @@
         ])
         ioc_convex = IS.InputOutputCurve(pld_convex)
         vom_cost = IS.LinearCurve(0.5)
-        fuel_curve_convex = IS.FuelCurve(; fuel_units = IS.CommodityUnits.MMBtu,
-            value_curve = ioc_convex,
-            power_units = IS.NaturalUnit(),
-            fuel_cost = 25.0,
-            vom_cost = vom_cost,
-        )
+        energy_input_curve_convex =
+            IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                value_curve = ioc_convex,
+                power_units = IS.NaturalUnit(),
+                energy_input_cost = 25.0,
+                vom_cost = vom_cost,
+            )
 
-        result = IS.increasing_curve_convex_approximation(fuel_curve_convex)
-        @test result isa IS.FuelCurve
+        result = IS.increasing_curve_convex_approximation(energy_input_curve_convex)
+        @test result isa IS.EnergyInputCurve
         @test IS.is_convex(result)
         @test IS.get_power_units(result) == IS.NaturalUnit()
-        @test result.fuel_cost == 25.0
+        @test result.energy_input_cost == 25.0
         @test IS.get_vom_cost(result) == vom_cost
 
-        # Non-convex FuelCurve - should be convexified
+        # Non-convex EnergyInputCurve - should be convexified
         pld_concave = IS.PiecewiseLinearData([
             (x = 0.0, y = 0.0),
             (x = 1.0, y = 2.0),  # slope = 2
@@ -276,35 +277,40 @@
         ])
         ioc_concave = IS.InputOutputCurve(pld_concave)
         vom_cost_2 = IS.LinearCurve(1.0)
-        fuel_curve_concave = IS.FuelCurve(; fuel_units = IS.CommodityUnits.MMBtu,
-            value_curve = ioc_concave,
-            power_units = IS.SystemBaseUnit(),
-            fuel_cost = 30.0,
-            vom_cost = vom_cost_2,
-        )
+        energy_input_curve_concave =
+            IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                value_curve = ioc_concave,
+                power_units = IS.SystemBaseUnit(),
+                energy_input_cost = 30.0,
+                vom_cost = vom_cost_2,
+                energy_input_type = IS.EnergyInputType.HEAT,
+            )
 
-        result_concave = IS.increasing_curve_convex_approximation(fuel_curve_concave)
-        @test result_concave isa IS.FuelCurve
+        result_concave =
+            IS.increasing_curve_convex_approximation(energy_input_curve_concave)
+        @test result_concave isa IS.EnergyInputCurve
         @test IS.is_convex(result_concave)
         @test IS.get_power_units(result_concave) == IS.SystemBaseUnit()
-        @test result_concave.fuel_cost == 30.0
+        @test result_concave.energy_input_cost == 30.0
+        @test IS.get_energy_input_type(result_concave) == IS.EnergyInputType.HEAT
         @test IS.get_vom_cost(result_concave) == vom_cost_2
 
-        # FuelCurve with IncrementalCurve (PiecewiseStepData)
+        # EnergyInputCurve with IncrementalCurve (PiecewiseStepData)
         psd_convex = IS.PiecewiseStepData([0.0, 1.0, 2.0], [1.0, 2.0])
         inc_convex = IS.IncrementalCurve(psd_convex, 0.0)
-        fuel_curve_inc = IS.FuelCurve(; fuel_units = IS.CommodityUnits.MMBtu,
-            value_curve = inc_convex,
-            power_units = IS.NaturalUnit(),
-            fuel_cost = 20.0,
-        )
+        energy_input_curve_inc =
+            IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                value_curve = inc_convex,
+                power_units = IS.NaturalUnit(),
+                energy_input_cost = 20.0,
+            )
 
-        result_inc = IS.increasing_curve_convex_approximation(fuel_curve_inc)
-        @test result_inc isa IS.FuelCurve
+        result_inc = IS.increasing_curve_convex_approximation(energy_input_curve_inc)
+        @test result_inc isa IS.EnergyInputCurve
         @test IS.is_convex(result_inc)
-        @test result_inc.fuel_cost == 20.0
+        @test result_inc.energy_input_cost == 20.0
 
-        # Invalid FuelCurve (not strictly increasing) - should throw error
+        # Invalid EnergyInputCurve (not strictly increasing) - should throw error
         # Use NullLogger to suppress expected @error logs from is_valid_data()
         Logging.with_logger(Logging.NullLogger()) do
             pld_invalid = IS.PiecewiseLinearData([
@@ -313,14 +319,15 @@
                 (x = 2.0, y = 8.0),
             ])
             ioc_invalid = IS.InputOutputCurve(pld_invalid)
-            fuel_curve_invalid = IS.FuelCurve(; fuel_units = IS.CommodityUnits.MMBtu,
-                value_curve = ioc_invalid,
-                power_units = IS.NaturalUnit(),
-                fuel_cost = 25.0,
-            )
+            energy_input_curve_invalid =
+                IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                    value_curve = ioc_invalid,
+                    power_units = IS.NaturalUnit(),
+                    energy_input_cost = 25.0,
+                )
 
             @test_throws ErrorException IS.increasing_curve_convex_approximation(
-                fuel_curve_invalid,
+                energy_input_curve_invalid,
             )
         end
     end
