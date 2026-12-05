@@ -232,7 +232,7 @@ function to_openapi(producer::ProducerInfo)
     return InfrastructureOutputSchemas.ProducerInfo(;
         package = producer.package,
         version = producer.version,
-        julia = producer.julia,
+        runtime = producer.runtime,
     )
 end
 
@@ -430,7 +430,7 @@ function from_openapi(model::InfrastructureOutputSchemas.Model)
 end
 
 function from_openapi(producer::InfrastructureOutputSchemas.ProducerInfo)
-    return ProducerInfo(producer.package, producer.version, producer.julia)
+    return ProducerInfo(producer.package, producer.version, producer.runtime)
 end
 
 function from_openapi(params::InfrastructureOutputSchemas.SimulationParams)

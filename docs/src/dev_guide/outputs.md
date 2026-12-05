@@ -101,7 +101,7 @@ model = IS.OutputsModel(;
     settings = Dict{String, Any}(),
     axes = IS.OutputAxis[time_axis, pipe_axis], datasets = [dataset],
 )
-producer = IS.ProducerInfo("Example", "0.1.0", string(VERSION))
+producer = IS.ProducerInfo("Example", "0.1.0", "julia $VERSION")
 doc = IS.OutputsDocument("single", producer, Dict(source_data_uuid => bundle), [model])
 
 # 4. Give the data of each component axis, by model name and axis name.

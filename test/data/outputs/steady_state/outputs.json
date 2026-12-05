@@ -4,7 +4,7 @@
   "producer": {
     "package": "ExampleProducer",
     "version": "0.38.3",
-    "julia": "1.11.4"
+    "runtime": "julia 1.11.4"
   },
   "created_at": "2026-11-03T18:00:00Z",
   "status": "SUCCESSFULLY_FINALIZED",
