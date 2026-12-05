@@ -124,12 +124,12 @@ Base.@kwdef struct OutputsModel
 end
 
 """
-Package, package version, and Julia version of the producer of a document.
+Package, package version, and runtime of the producer of a document, for example `"julia 1.11.4"` or `"python 3.12.1"`.
 """
 struct ProducerInfo
     package::String
     version::String
-    julia::String
+    runtime::String
 end
 
 """

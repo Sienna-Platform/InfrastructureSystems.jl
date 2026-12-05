@@ -60,7 +60,7 @@ end
     @test_throws ArgumentError IS.get_units(plain)
     table = IS.OutputTable("stats", 2, [plain, timed])
     @test IS.table_group("m", table) == "/m/tables/stats"
-    producer = IS.ProducerInfo("Example", "0.1.0", string(VERSION))
+    producer = IS.ProducerInfo("Example", "0.1.0", "julia $VERSION")
     doc = IS.OutputsDocument("single", producer, Dict("u" => "system-1"), IS.OutputsModel[])
     @test doc.schema_version == IS.OUTPUTS_SCHEMA_VERSION
     @test doc.status == IS.Simulation.RunStatus.RUNNING
