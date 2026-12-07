@@ -1,0 +1,123 @@
+{
+  "schema_version": "0.1.0",
+  "kind": "steady_state",
+  "producer": {
+    "package": "ExampleProducer",
+    "version": "0.38.3",
+    "runtime": "julia 1.11.4"
+  },
+  "created_at": "2026-11-03T18:00:00Z",
+  "status": "SUCCESSFULLY_FINALIZED",
+  "systems": {
+    "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11": "system-6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11"
+  },
+  "models": [
+    {
+      "name": "model",
+      "model_type": "steady_state",
+      "source_data_uuid": "6f1c2a90-3b1e-4c7d-9a2f-0d5e8b7c6a11",
+      "supports_realized_values_post_calculation": false,
+      "settings": {},
+      "axes": [
+        {
+          "kind": "time",
+          "initial_timestamp": "2024-01-01T00:00:00",
+          "resolution": "PT1H",
+          "length": 24,
+          "group": "/model/axes/time"
+        },
+        {
+          "kind": "component",
+          "columns": [
+            {
+              "component_type": "Junction",
+              "has_ids": true
+            }
+          ],
+          "length": 73,
+          "group": "/model/axes/Junction"
+        },
+        {
+          "kind": "label",
+          "name": "port",
+          "labels": [
+            "inlet",
+            "outlet",
+            "bypass"
+          ]
+        }
+      ],
+      "datasets": [
+        {
+          "container": "aux_variables",
+          "entry_type": "JunctionPressure",
+          "component_type": "Junction",
+          "meta": "",
+          "quantity_kind": "Pressure",
+          "units": "pu",
+          "unit_system": "COMPONENT_BASE",
+          "axes": [
+            "time",
+            "Junction"
+          ],
+          "dtype": "f64",
+          "fill_value": "NaN",
+          "layout": {
+            "chunks": [
+              24,
+              73
+            ],
+            "filters": [
+              "shuffle",
+              "deflate:3"
+            ]
+          },
+          "path": "/model/datasets/JunctionPressure__Junction"
+        },
+        {
+          "container": "aux_variables",
+          "entry_type": "SolverConverged",
+          "meta": "",
+          "quantity_kind": "Dimensionless",
+          "units": "1",
+          "unit_system": "NATURAL_UNITS",
+          "axes": [
+            "time"
+          ],
+          "dtype": "bool",
+          "fill_value": false,
+          "layout": {
+            "chunks": [
+              24
+            ],
+            "filters": [
+              "shuffle",
+              "deflate:3"
+            ]
+          },
+          "path": "/model/datasets/SolverConverged"
+        }
+      ],
+      "tables": [
+        {
+          "name": "solver_stats",
+          "group": "/model/tables/solver_stats",
+          "length": 24,
+          "columns": [
+            {
+              "name": "iterations",
+              "dtype": "i64"
+            },
+            {
+              "name": "residual",
+              "dtype": "f64",
+              "quantity_kind": "Dimensionless",
+              "units": "1",
+              "unit_system": "NATURAL_UNITS"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
