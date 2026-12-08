@@ -55,7 +55,11 @@ function begin_supplemental_attributes_update(
         func()
     catch
         mgr.data = orig_data
-        restore_associations!(mgr.associations, orig_associations)
+        # A read-only store took no association writes, so it has nothing to restore, and a
+        # restore would throw and hide the error that caused the rollback.
+        if !InfraStore.read_only(_assoc_store(mgr.associations))
+            restore_associations!(mgr.associations, orig_associations)
+        end
         rethrow()
     end
 end

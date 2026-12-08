@@ -99,6 +99,22 @@ end
     @test IS.get_num_attributes(mgr.associations) == 2
 end
 
+@testset "Test a failed update on a read-only store keeps its own error" begin
+    path = joinpath(mktempdir(), "store.h5")
+    writable = IS.Store(; in_memory = true)
+    IS.serialize(writable, path)
+    IS.close!(writable)
+    store = IS.open_infrastore_store(path; read_only = true)
+    mgr = IS.SupplementalAttributeManager(store)
+    @test_throws(
+        "the update failed",
+        IS.begin_supplemental_attributes_update(mgr) do
+            throw(ArgumentError("the update failed"))
+        end,
+    )
+    IS.close!(store)
+end
+
 @testset "Test bulk removal of supplemental attributes with error" begin
     mgr = _attr_mgr()
     attr1 = _id!(IS.TestSupplemental(; value = 1.0), 2)
