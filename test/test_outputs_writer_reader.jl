@@ -201,3 +201,47 @@ end
     arr, _ = IS.read_dataset(a, "model", "FlowVariable", "Compressor")
     @test size(arr) == (48, 76, 7)
 end
+
+function _written_attachment_dir()
+    m = _single_meta_with_attachment()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    _write_all_but_attachments!(w, m, dir)
+    IS.write_attachment!(_write_marker!, w, "model", "factors")
+    IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+    return dir
+end
+
+_read_marker(g::HDF5.Group) = read(g["marker"])
+_group_name(g::HDF5.Group) = HDF5.name(g)
+
+function _write_into(g::HDF5.Group)
+    g["other"] = 1
+    return
+end
+
+@testset "outputs reader: open_attachment gives the attachment group" begin
+    a = IS.open_outputs_reader(_written_attachment_dir())
+    model = IS.get_model(a, "model")
+    @test IS.get_attachments(model) == [_ATTACHMENT]
+    @test IS.open_attachment(_read_marker, a, "model", "factors") == Int64[1, 2, 3]
+    @test IS.open_attachment(_group_name, a, "model", "factors") ==
+          "/model/attachments/factors"
+    @test_throws HDF5.API.H5Error IS.open_attachment(_write_into, a, "model", "factors")
+    # The datasets still read the same with an attachment present.
+    @test size(first(IS.read_dataset(a, "model", "FlowVariable", "Compressor"))) ==
+          (48, 76, 7)
+end
+
+@testset "outputs reader: open_attachment errors" begin
+    dir = _written_attachment_dir()
+    a = IS.open_outputs_reader(dir)
+    @test_throws "model model: no attachment nope" IS.open_attachment(
+        _read_marker, a, "model", "nope")
+    @test_throws "unknown model nope" IS.open_attachment(_read_marker, a, "nope", "factors")
+    HDF5.h5open(joinpath(dir, "outputs.h5"), "r+") do f
+        HDF5.delete_object(f, "/model/attachments/factors")
+    end
+    @test_throws "model model: attachment factors has no HDF5 group /model/attachments/factors" IS.open_attachment(
+        _read_marker, a, "model", "factors")
+end

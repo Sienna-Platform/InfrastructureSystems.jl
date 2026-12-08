@@ -22,7 +22,7 @@ Write
   OutputsWriter
         |
         v
-  write_execution! / write_values! / write_table!
+  write_execution! / write_values! / write_table! / write_attachment!
         |
         |  for each execution (optional)
         |-----------------------> flush
@@ -45,27 +45,28 @@ Read
         |------------------------------+
         v                              v
   read_dataset / read_table /     validate_components
-  read_axis_data
+  read_axis_data / open_attachment
 ```
 
 ## Glossary
 
-| Term            | Meaning                                                                             |
-|:--------------- |:----------------------------------------------------------------------------------- |
-| artifact        | The directory with `outputs.json`, `outputs.h5`, and the system bundles             |
-| document        | The content of `outputs.json`, an `IS.OutputsDocument`                              |
-| model           | One `IS.OutputsModel` of the document                                               |
-| model name      | The `name` string of a model                                                        |
-| dataset         | One dense array that a model declares                                               |
-| HDF5 dataset    | One node of the HDF5 file                                                           |
-| table           | A set of 1-D columns with one length                                                |
-| dataset key     | The tuple `(entry_type, component_type, meta)` that identifies a dataset in a model |
-| axis name       | The string that identifies an axis in a model                                       |
-| id              | The integer id of a component or of a supplemental attribute in its system          |
-| uuid            | The UUID of a system                                                                |
-| execution index | The position on the execution axis, from 1                                          |
-| label           | One string entry of a component axis or of a label axis                             |
-| bundle          | The directory of one serialized system in the artifact                              |
+| Term            | Meaning                                                                                                                            |
+|:--------------- |:---------------------------------------------------------------------------------------------------------------------------------- |
+| artifact        | The directory with `outputs.json`, `outputs.h5`, and the system bundles                                                            |
+| document        | The content of `outputs.json`, an `IS.OutputsDocument`                                                                             |
+| model           | One `IS.OutputsModel` of the document                                                                                              |
+| model name      | The `name` string of a model                                                                                                       |
+| dataset         | One dense array that a model declares                                                                                              |
+| HDF5 dataset    | One node of the HDF5 file                                                                                                          |
+| table           | A set of 1-D columns with one length                                                                                               |
+| attachment      | A declared HDF5 group of a model, `/<model name>/attachments/<attachment name>`, that the producer fills and IS does not interpret |
+| dataset key     | The tuple `(entry_type, component_type, meta)` that identifies a dataset in a model                                                |
+| axis name       | The string that identifies an axis in a model                                                                                      |
+| id              | The integer id of a component or of a supplemental attribute in its system                                                         |
+| uuid            | The UUID of a system                                                                                                               |
+| execution index | The position on the execution axis, from 1                                                                                         |
+| label           | One string entry of a component axis or of a label axis                                                                            |
+| bundle          | The directory of one serialized system in the artifact                                                                             |
 
 ## The OpenAPI serde
 
@@ -132,3 +133,9 @@ read_values, axis_names =
 
 `test/test_outputs_example.jl` runs this code.
 A producer that has its own key types (for example InfrastructureOptimizationModels) maps each key type to these plain values.
+
+A producer can store data that IS does not interpret in an attachment.
+Declare it with `IS.OutputsAttachment(; name, format, format_version)` in `attachments` of the `OutputsModel`.
+Write it with `IS.write_attachment!(f, writer, model_name, name)` before `finalize!`.
+Read it with `IS.open_attachment(f, reader, model_name, name)`.
+In both calls, `f` receives the HDF5 group of the attachment.
