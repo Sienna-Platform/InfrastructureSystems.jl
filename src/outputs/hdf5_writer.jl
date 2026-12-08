@@ -416,7 +416,7 @@ function write_attachment!(
     w::OutputsWriter,
     model_name::AbstractString,
     attachment_name::AbstractString,
-)::Nothing
+)
     _check_running(w)
     get_attachment(_find_model(w.document, model_name), attachment_name)
     key = (String(model_name), String(attachment_name))
@@ -580,6 +580,7 @@ end
 One-shot writer. `axis_data` follows the rule of `open_outputs_writer`. `values` is keyed by `(model_name, entry_type, component_type, meta)` and
 `tables` by `(model_name, table_name)`. `systems` maps a system uuid to an object that
 implements `write_system_bundle(obj, dir)`.
+A document that declares an attachment fails at `finalize!`. Use `open_outputs_writer` and `write_attachment!`.
 """
 function write_outputs(
     dir::AbstractString,

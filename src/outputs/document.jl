@@ -263,7 +263,7 @@ has_attachment(model::OutputsModel, name::AbstractString) =
     any(attachment -> attachment.name == name, model.attachments)
 
 """
-Return the attachment of the `OutputsModel` with the given name. Throw `ArgumentError` if none exists.
+Return the attachment of the `OutputsModel` with the given name. Throws `ArgumentError` if none exists.
 """
 function get_attachment(model::OutputsModel, name::AbstractString)
     i = findfirst(attachment -> attachment.name == name, model.attachments)

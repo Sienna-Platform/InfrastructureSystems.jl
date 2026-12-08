@@ -233,7 +233,9 @@ function to_openapi(model::OutputsModel)
         tables = _absent_if_empty([
             to_openapi(table, model.name) for table in model.tables
         ]),
-        attachments = _absent_if_empty([to_openapi(a) for a in model.attachments]),
+        attachments = _absent_if_empty([
+            to_openapi(attachment) for attachment in model.attachments
+        ]),
     )
 end
 
@@ -439,7 +441,7 @@ _attachments_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) =
 function _attachments_from_openapi(
     attachments::Vector{InfrastructureOutputSchemas.Attachment},
 )
-    return [from_openapi(a) for a in attachments]
+    return [from_openapi(attachment) for attachment in attachments]
 end
 
 function from_openapi(model::InfrastructureOutputSchemas.Model)

@@ -334,7 +334,7 @@ end
 $(TYPEDSIGNATURES)
 
 Call `f(group)` with the read-only HDF5 group of the attachment `attachment_name` of the
-model `model_name`, and return the result of `f`. IS does not interpret the group. The file
+model `model_name`. Return the result of `f`. IS does not interpret the group. The file
 closes when `f` returns or throws. Do not use the group outside `f`.
 Throws `ArgumentError` when the attachment is not declared or its group is missing.
 """

@@ -196,7 +196,7 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
     )
     _check_unique(
         "model $model_name: duplicate attachment name",
-        (a.name for a in model.attachments),
+        (attachment.name for attachment in model.attachments),
     )
     for table in model.tables
         _check_unique(
