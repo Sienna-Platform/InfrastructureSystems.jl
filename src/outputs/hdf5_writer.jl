@@ -53,6 +53,7 @@ mutable struct OutputsWriter
     file::HDF5.File
     datasets::Dict{Tuple{String, String, String, String}, DatasetRecord}
     tables_written::Set{Tuple{String, String}}
+    attachments_written::Set{Tuple{String, String}}
     # Hash of the encoded document at open. A copy would double the manifest memory.
     fingerprint::UInt64
 end
@@ -279,6 +280,7 @@ function open_outputs_writer(
             f,
             records,
             Set{Tuple{String, String}}(),
+            Set{Tuple{String, String}}(),
             hash(_encode_document(running)),
         )
     catch
@@ -402,6 +404,41 @@ function write_table!(
 end
 
 """
+    write_attachment!(f, w, model_name, attachment_name)
+
+Create the HDF5 group of a declared attachment and call `f(group)` to fill it. IS does not
+read or check the group contents. An error in `f` propagates and leaves the attachment
+unwritten. A later call replaces the group that a failed call left.
+Throws `ArgumentError` when the attachment is not declared or is already written.
+"""
+function write_attachment!(
+    f::Function,
+    w::OutputsWriter,
+    model_name::AbstractString,
+    attachment_name::AbstractString,
+)::Nothing
+    _check_running(w)
+    get_attachment(_find_model(w.document, model_name), attachment_name)
+    key = (String(model_name), String(attachment_name))
+    if key in w.attachments_written
+        throw(
+            ArgumentError(
+                "model $model_name: attachment $attachment_name is already written",
+            ),
+        )
+    end
+    path = attachment_path(model_name, attachment_name)
+    if haskey(w.file, path)
+        HDF5.delete_object(w.file, path)
+    end
+    group = HDF5.create_group(w.file, path)
+    f(group)
+    close(group)
+    push!(w.attachments_written, key)
+    return
+end
+
+"""
 Flush the HDF5 file to disk. Producers call it once per execution, so readers see the
 values written so far.
 """
@@ -436,6 +473,15 @@ function _unwritten(w::OutputsWriter)
             push!(missing_, "model $model_name: table $(table.name) was never written")
         end
     end
+    for model in w.document.models, attachment in get_attachments(model)
+        model_name = model.name
+        if !((model_name, attachment.name) in w.attachments_written)
+            push!(
+                missing_,
+                "model $model_name: attachment $(attachment.name) was never written",
+            )
+        end
+    end
     return sort!(missing_)
 end
 
@@ -444,8 +490,8 @@ end
 
 Close the HDF5 file, then rewrite `outputs.json` with `status` and the current time.
 `status` is `SUCCESSFULLY_FINALIZED` or `FAILED`. The writer must have status `RUNNING`.
-`SUCCESSFULLY_FINALIZED` throws `ArgumentError` when a declared dataset or table was never
-written, an execution of a dataset was never written, a declared system bundle
+`SUCCESSFULLY_FINALIZED` throws `ArgumentError` when a declared dataset, table, or attachment was
+never written, an execution of a dataset was never written, a declared system bundle
 directory does not exist, or the document changed after `open_outputs_writer`. The writer
 keeps status `RUNNING` then, and `finalize!` with `FAILED` stays possible.
 When the JSON write fails, the writer keeps status `RUNNING` and `finalize!` can run again.
