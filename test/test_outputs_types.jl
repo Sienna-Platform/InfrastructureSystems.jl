@@ -93,6 +93,6 @@ end
     expected = "system-00000000-0000-0000-0000-000000000001"
     @test IS.system_bundle_dirname(Base.UUID(UInt128(1))) == expected
     @test IS.system_bundle_dirname("00000000-0000-0000-0000-000000000001") == expected
-    @test_throws ArgumentError IS.resolve_component_axis(1, Int, ["a"])
-    @test_throws "system type Int64" IS.resolve_component_axis(1, Int, ["a"])
+    @test_throws ArgumentError IS.resolve_ids_and_names(1, Int, ["a"])
+    @test_throws "system type Int64" IS.resolve_ids_and_names(1, Int, ["a"])
 end

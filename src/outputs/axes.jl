@@ -260,14 +260,14 @@ function validate_document(doc::OutputsDocument)
 end
 
 """
-Return `(ids, names)` for the labels of a component axis. `ids` is a `Vector{Int}` with one id
-per label, or empty for a label-only axis. `names` is a `Vector{String}`. A domain package adds
-methods for its system type.
+Resolve `labels` to the ids and names of components of type `U` in `sys`. Return `(ids,
+names)`: `ids` is a `Vector{Int}` with one id per label, or empty when the labels have no ids.
+`names` is a `Vector{String}`. A domain package adds methods for its system type.
 """
-function resolve_component_axis(sys, ::Type{U}, labels::Vector{String}) where {U}
+function resolve_ids_and_names(sys, ::Type{U}, labels::Vector{String}) where {U}
     throw(
         ArgumentError(
-            "resolve_component_axis is not implemented for system type $(typeof(sys)).",
+            "resolve_ids_and_names is not implemented for system type $(typeof(sys)).",
         ),
     )
 end
