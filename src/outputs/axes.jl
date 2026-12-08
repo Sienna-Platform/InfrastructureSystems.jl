@@ -258,3 +258,24 @@ function validate_document(doc::OutputsDocument)
     end
     return
 end
+
+"""
+Return `(ids, names)` for the labels of a component axis. `ids` is a `Vector{Int}` with one id
+per label, or empty for a label-only axis. `names` is a `Vector{String}`. A domain package adds
+methods for its system type.
+"""
+function resolve_component_axis(sys, ::Type{U}, labels::Vector{String}) where {U}
+    throw(
+        ArgumentError(
+            "resolve_component_axis is not implemented for system type $(typeof(sys)).",
+        ),
+    )
+end
+
+"""
+Return the directory name of the system bundle with the given UUID. The `systems` map of an
+`OutputsDocument` uses this name.
+"""
+function system_bundle_dirname(uuid::Union{Base.UUID, AbstractString})
+    return "system-$(uuid)"
+end

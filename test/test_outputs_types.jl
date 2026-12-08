@@ -88,3 +88,11 @@ end
     @test_throws ArgumentError IS.get_attachment(with, "nope")
     @test_throws "model model: no attachment nope" IS.get_attachment(with, "nope")
 end
+
+@testset "outputs shared helpers" begin
+    expected = "system-00000000-0000-0000-0000-000000000001"
+    @test IS.system_bundle_dirname(Base.UUID(UInt128(1))) == expected
+    @test IS.system_bundle_dirname("00000000-0000-0000-0000-000000000001") == expected
+    @test_throws ArgumentError IS.resolve_component_axis(1, Int, ["a"])
+    @test_throws "system type Int64" IS.resolve_component_axis(1, Int, ["a"])
+end
