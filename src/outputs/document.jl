@@ -249,3 +249,26 @@ Return the HDF5 group of the table: `/<model name>/tables/<table name>`.
 """
 table_group(model_name::AbstractString, table::OutputTable) =
     "/$model_name/tables/$(table.name)"
+
+"""
+Return the HDF5 group of the attachment: `/<model name>/attachments/<attachment name>`.
+"""
+attachment_path(model_name::AbstractString, attachment_name::AbstractString) =
+    "/$model_name/attachments/$attachment_name"
+
+"""
+Return `true` if the `OutputsModel` has an attachment with the given name.
+"""
+has_attachment(model::OutputsModel, name::AbstractString) =
+    any(attachment -> attachment.name == name, model.attachments)
+
+"""
+Return the attachment of the `OutputsModel` with the given name. Throw `ArgumentError` if none exists.
+"""
+function get_attachment(model::OutputsModel, name::AbstractString)
+    i = findfirst(attachment -> attachment.name == name, model.attachments)
+    if isnothing(i)
+        throw(ArgumentError("model $(model.name): no attachment $name"))
+    end
+    return model.attachments[i]
+end

@@ -194,6 +194,10 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
         "model $model_name: duplicate table name",
         (table.name for table in model.tables),
     )
+    _check_unique(
+        "model $model_name: duplicate attachment name",
+        (a.name for a in model.attachments),
+    )
     for table in model.tables
         _check_unique(
             "model $model_name: table $(table.name) has a duplicate column name",

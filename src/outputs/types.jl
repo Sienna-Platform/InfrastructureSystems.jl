@@ -110,7 +110,16 @@ struct OutputTable
 end
 
 """
-One model of an outputs document, with its axes, datasets, and tables.
+One attachment of an outputs model: a group of `outputs.h5` that a producer writes and IS does not interpret.
+"""
+Base.@kwdef struct OutputsAttachment
+    name::String
+    format::String
+    format_version::Int
+end
+
+"""
+One model of an outputs document, with its axes, datasets, tables, and attachments.
 """
 Base.@kwdef struct OutputsModel
     name::String
@@ -121,6 +130,7 @@ Base.@kwdef struct OutputsModel
     axes::Vector{OutputAxis}
     datasets::Vector{OutputDataset}
     tables::Vector{OutputTable} = OutputTable[]
+    attachments::Vector{OutputsAttachment} = OutputsAttachment[]
 end
 
 """
@@ -282,6 +292,26 @@ Return the `supports_realized_values_post_calculation` of the `OutputsModel`.
 """
 get_supports_realized_values_post_calculation(model::OutputsModel) =
     model.supports_realized_values_post_calculation
+
+"""
+Return the `attachments` of the `OutputsModel`.
+"""
+get_attachments(model::OutputsModel) = model.attachments
+
+"""
+Return the `name` of the `OutputsAttachment`.
+"""
+get_name(attachment::OutputsAttachment) = attachment.name
+
+"""
+Return the `format` of the `OutputsAttachment`.
+"""
+get_format(attachment::OutputsAttachment) = attachment.format
+
+"""
+Return the `format_version` of the `OutputsAttachment`.
+"""
+get_format_version(attachment::OutputsAttachment) = attachment.format_version
 
 """
 Return the `container` of the `OutputDataset`.

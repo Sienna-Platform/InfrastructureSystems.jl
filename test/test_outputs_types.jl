@@ -70,3 +70,21 @@ end
         IS.OutputsModel[], params)
     @test with_sim.simulation.num_steps == 2
 end
+
+@testset "outputs types: attachments" begin
+    a = IS.OutputsAttachment(; name = "factors", format = "test_format", format_version = 1)
+    @test IS.get_name(a) == "factors"
+    @test IS.get_format(a) == "test_format"
+    @test IS.get_format_version(a) == 1
+    @test IS.attachment_path("m", "factors") == "/m/attachments/factors"
+    m = IS.read_outputs_document(outputs_fixture("single"))
+    model = outputs_model(m, "model")
+    @test isempty(IS.get_attachments(model))
+    @test !IS.has_attachment(model, "factors")
+    with = _with(model; attachments = [a])
+    @test IS.get_attachments(with) == [a]
+    @test IS.has_attachment(with, "factors")
+    @test IS.get_attachment(with, "factors") == a
+    @test_throws ArgumentError IS.get_attachment(with, "nope")
+    @test_throws "model model: no attachment nope" IS.get_attachment(with, "nope")
+end

@@ -109,3 +109,25 @@ end
     dataset = _decode_file(path).models[1].datasets[1]
     @test dataset.fill_value === 1.0e20
 end
+
+@testset "outputs serde: attachments round trip" begin
+    a = IS.OutputsAttachment(; name = "factors", format = "test_format", format_version = 2)
+    doc = IS.read_outputs_document(outputs_fixture("single"))
+    i = outputs_model_index(doc, "model")
+    plain = IS.to_openapi(doc.models[i])
+    @test typeof(plain.attachments) == IS.OpenAPI.Runtime.Absent
+    doc.models[i] = _with(doc.models[i]; attachments = [a])
+    wire = IS.to_openapi(doc.models[i]).attachments
+    @test length(wire) == 1
+    @test wire[1].name == "factors"
+    @test wire[1].format == "test_format"
+    @test wire[1].format_version == 2
+    back = IS._decode_document(IS._encode_document(doc))
+    @test IS.get_attachments(outputs_model(back, "model")) == [a]
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["attachments"] = [
+            Dict("name" => "factors", "format" => "test_format", "format_version" => 2),
+        ]
+    end
+    @test IS.get_attachments(outputs_model(_decode_file(path), "model")) == [a]
+end
