@@ -111,7 +111,7 @@ end
 end
 
 @testset "outputs serde: attachments round trip" begin
-    a = IS.OutputsAttachment(; name = "factors", format = "test_format", format_version = 2)
+    a = IS.OutputAttachment(; name = "factors", format = "test_format", format_version = 2)
     doc = IS.read_outputs_document(outputs_fixture("single"))
     i = outputs_model_index(doc, "model")
     plain = IS.to_openapi(doc.models[i])

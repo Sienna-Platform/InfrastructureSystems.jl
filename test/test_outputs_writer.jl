@@ -80,7 +80,7 @@ end
 _bundle_systems(m) = Dict(uuid => _MockSystem() for uuid in keys(IS.get_systems(m)))
 
 const _ATTACHMENT =
-    IS.OutputsAttachment(; name = "factors", format = "test_format", format_version = 1)
+    IS.OutputAttachment(; name = "factors", format = "test_format", format_version = 1)
 
 function _single_meta_with_attachment()
     m = _single_meta()
@@ -586,14 +586,63 @@ end
           IS.Simulation.RunStatus.FAILED
 end
 
-@testset "outputs writer: write_outputs fails on a declared attachment" begin
+@testset "outputs writer: write_outputs rejects a declared attachment before any write" begin
     m = _single_meta_with_attachment()
-    dir = mktempdir()
-    @test_throws "attachment factors was never written" IS.write_outputs(
+    dir = joinpath(mktempdir(), "out")
+    @test_throws "model model: attachment factors cannot be written by write_outputs" IS.write_outputs(
         dir, m; axis_data = simulation_axis_data(m), values = _all_values(m),
         tables = _all_tables(m), systems = _bundle_systems(m))
-    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
-          IS.Simulation.RunStatus.FAILED
+    @test !ispath(dir)
+end
+
+@testset "outputs writer: write_attachment! closes the group after a failed producer" begin
+    m = _single_meta_with_attachment()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    _write_all_but_attachments!(w, m, dir)
+    group = Ref{HDF5.Group}()
+    function _capture!(g::HDF5.Group)
+        group[] = g
+        error("attachment producer failed")
+    end
+    @test_throws "attachment producer failed" IS.write_attachment!(
+        _capture!, w, "model", "factors")
+    @test !isvalid(group[])
+    IS.abort!(w)
+end
+
+@testset "outputs convention check" begin
+    m = _single_meta()
+    axis_data = simulation_axis_data(m)
+    seen = Ref{Any}(nothing)
+    function _record(json)
+        seen[] = json
+        return
+    end
+    _reject(json) = error("convention check failed")
+
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = axis_data, check = _record)
+    @test seen[] isa Dict{String, Any}
+    @test seen[]["models"][1]["name"] == "model"
+    IS.abort!(w)
+
+    bad = joinpath(mktempdir(), "out")
+    @test_throws "convention check failed" IS.open_outputs_writer(
+        bad, m; axis_data = axis_data, check = _reject)
+    @test !ispath(bad)
+    @test_throws "convention check failed" IS.write_outputs(
+        bad, m; axis_data = axis_data, values = _all_values(m),
+        tables = _all_tables(m), systems = _bundle_systems(m), check = _reject)
+    @test !ispath(bad)
+
+    ok = mktempdir()
+    IS.write_outputs(ok, m; axis_data = axis_data, values = _all_values(m),
+        tables = _all_tables(m), systems = _bundle_systems(m))
+    @test IS.get_document(IS.open_outputs_reader(ok)) isa IS.OutputsDocument
+    @test IS.get_document(IS.open_outputs_reader(ok; check = _record)) isa
+          IS.OutputsDocument
+    @test_throws "convention check failed" IS.open_outputs_reader(ok; check = _reject)
 end
 
 @testset "outputs writer: write_attachment! retries after a failed producer" begin

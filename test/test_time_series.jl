@@ -7852,6 +7852,27 @@ end
     end
 end
 
+@testset "Test is_read_only(store)" begin
+    mktempdir() do dir
+        store = IS.Store(; in_memory = true)
+        path = joinpath(dir, "ts")
+        try
+            @test !IS.is_read_only(store)
+            IS.serialize(store, path)
+        finally
+            IS.close!(store)
+        end
+        for read_only in (false, true)
+            opened = IS.open_infrastore_store(path; read_only = read_only)
+            try
+                @test IS.is_read_only(opened) == read_only
+            finally
+                IS.close!(opened)
+            end
+        end
+    end
+end
+
 @testset "Test get_file_path(store)" begin
     mktempdir() do dir
         store = IS.Store(; in_memory = true)

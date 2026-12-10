@@ -244,22 +244,28 @@ function _create_h5(
 end
 
 """
-    open_outputs_writer(dir, doc; axis_data) -> OutputsWriter
+    open_outputs_writer(dir, doc; axis_data, check) -> OutputsWriter
 
-Validate `doc`, create `dir`, write `outputs.json` with status `RUNNING`, and create
+Validate `doc`, call `check` on its JSON form, create `dir`, write `outputs.json` with status `RUNNING`, and create
 `outputs.h5` with every axis, dataset, and table of `doc`. `axis_data` is keyed by
 `(model_name, axis_name)`. It has one entry for each axis where `takes_axis_data` is `true`
 and no other entry. The writer stores the timestamps of a time or execution axis from the
 axis itself. Throw `ArgumentError` when `dir` already holds `outputs.json` or
 `outputs.h5`. The writer does not copy `doc`. Do not change `doc` until `finalize!`:
 `finalize!` with `SUCCESSFULLY_FINALIZED` throws `ArgumentError` when `doc` changed.
+
+`check` is a function that takes the JSON form of `doc` (a `Dict{String, Any}`). IS calls it
+after `validate_document` and before it creates any file. `check` throws to reject the
+document. The default does nothing.
 """
 function open_outputs_writer(
     dir::AbstractString,
     doc::OutputsDocument;
     axis_data::Dict{Tuple{String, String}, AxisData},
+    check::Function = _no_document_check,
 )
     validate_document(doc)
+    check(_document_json(doc))
     _check_axis_set(doc, axis_data)
     for name in _ARTIFACT_FILE_NAMES
         path = joinpath(dir, name)
@@ -432,8 +438,11 @@ function write_attachment!(
         HDF5.delete_object(w.file, path)
     end
     group = HDF5.create_group(w.file, path)
-    f(group)
-    close(group)
+    try
+        f(group)
+    finally
+        close(group)
+    end
     push!(w.attachments_written, key)
     return
 end
@@ -575,12 +584,14 @@ function abort!(w::OutputsWriter)
 end
 
 """
-    write_outputs(dir, doc; axis_data, values, tables, systems)
+    write_outputs(dir, doc; axis_data, values, tables, systems, check)
 
-One-shot writer. `axis_data` follows the rule of `open_outputs_writer`. `values` is keyed by `(model_name, entry_type, component_type, meta)` and
+One-shot writer. `axis_data` and `check` follow the rules of `open_outputs_writer`. `values`
+is keyed by `(model_name, entry_type, component_type, meta)` and
 `tables` by `(model_name, table_name)`. `systems` maps a system uuid to an object that
 implements `write_system_bundle(obj, dir)`.
-A document that declares an attachment fails at `finalize!`. Use `open_outputs_writer` and `write_attachment!`.
+Throw `ArgumentError` before any write when a model of `doc` declares an attachment. Use
+`open_outputs_writer` and `write_attachment!` for such a document.
 """
 function write_outputs(
     dir::AbstractString,
@@ -589,13 +600,22 @@ function write_outputs(
     values::AbstractDict,
     tables::AbstractDict,
     systems::AbstractDict = Dict{String, Any}(),
+    check::Function = _no_document_check,
 )
+    for model in doc.models, attachment in get_attachments(model)
+        throw(
+            ArgumentError(
+                "model $(model.name): attachment $(attachment.name) cannot be written by " *
+                "write_outputs. Use open_outputs_writer and write_attachment!.",
+            ),
+        )
+    end
     for uuid in keys(systems)
         if !haskey(doc.systems, uuid)
             throw(ArgumentError("system $uuid is not in the document systems"))
         end
     end
-    w = open_outputs_writer(dir, doc; axis_data = axis_data)
+    w = open_outputs_writer(dir, doc; axis_data = axis_data, check = check)
     try
         for ((model_name, entry_type, component_type, meta), v) in values
             write_values!(w, model_name, (entry_type, component_type, meta), v)

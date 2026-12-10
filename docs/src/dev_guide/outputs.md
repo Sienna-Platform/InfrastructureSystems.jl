@@ -135,7 +135,13 @@ read_values, axis_names =
 A producer that has its own key types (for example InfrastructureOptimizationModels) maps each key type to these plain values.
 
 A producer can store data that IS does not interpret in an attachment.
-Declare it with `IS.OutputsAttachment(; name, format, format_version)` in `attachments` of the `OutputsModel`.
+Declare it with `IS.OutputAttachment(; name, format, format_version)` in `attachments` of the `OutputsModel`.
 Write it with `IS.write_attachment!(f, writer, model_name, name)` before `finalize!`.
 Read it with `IS.open_attachment(f, reader, model_name, name)`.
 In both calls, `f` receives the HDF5 group of the attachment.
+`IS.write_outputs` throws for a document that declares an attachment. Use the writer instead.
+
+A domain package can reject a document with a `check` function.
+`open_outputs_writer`, `open_outputs_reader`, and `write_outputs` accept it as a keyword.
+IS calls `check(json)` with the JSON form of the document (`Dict{String, Any}`) after `validate_document`.
+The default does nothing.

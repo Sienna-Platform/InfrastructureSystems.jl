@@ -208,7 +208,7 @@ function to_openapi(table::OutputTable, model_name::AbstractString)
     )
 end
 
-function to_openapi(attachment::OutputsAttachment)
+function to_openapi(attachment::OutputAttachment)
     return InfrastructureOutputSchemas.Attachment(;
         name = attachment.name,
         format = attachment.format,
@@ -428,7 +428,7 @@ function _tables_from_openapi(
 end
 
 function from_openapi(attachment::InfrastructureOutputSchemas.Attachment)
-    return OutputsAttachment(;
+    return OutputAttachment(;
         name = attachment.name,
         format = attachment.format,
         format_version = attachment.format_version,
@@ -436,7 +436,7 @@ function from_openapi(attachment::InfrastructureOutputSchemas.Attachment)
 end
 
 _attachments_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) =
-    OutputsAttachment[]
+    OutputAttachment[]
 
 function _attachments_from_openapi(
     attachments::Vector{InfrastructureOutputSchemas.Attachment},

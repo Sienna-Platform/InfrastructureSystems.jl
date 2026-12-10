@@ -72,7 +72,7 @@ end
 end
 
 @testset "outputs types: attachments" begin
-    a = IS.OutputsAttachment(; name = "factors", format = "test_format", format_version = 1)
+    a = IS.OutputAttachment(; name = "factors", format = "test_format", format_version = 1)
     @test IS.get_name(a) == "factors"
     @test IS.get_format(a) == "test_format"
     @test IS.get_format_version(a) == 1

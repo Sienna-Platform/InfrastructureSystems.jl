@@ -770,16 +770,16 @@ end
 end
 
 @testset "validate_document: attachment rules" begin
-    a = IS.OutputsAttachment(; name = "factors", format = "test_format", format_version = 1)
+    a = IS.OutputAttachment(; name = "factors", format = "test_format", format_version = 1)
     single() = IS.read_outputs_document(outputs_fixture("single"))
     _expect_invalid(
         _set_entry(single(), "model"; attachments = [a, a]),
         r"model model: duplicate attachment name \"factors\"",
     )
     for bad in (
-        IS.OutputsAttachment(; name = "a/b", format = "test_format", format_version = 1),
-        IS.OutputsAttachment(; name = "factors", format = "Test", format_version = 1),
-        IS.OutputsAttachment(;
+        IS.OutputAttachment(; name = "a/b", format = "test_format", format_version = 1),
+        IS.OutputAttachment(; name = "factors", format = "Test", format_version = 1),
+        IS.OutputAttachment(;
             name = "factors",
             format = "test_format",
             format_version = 0,

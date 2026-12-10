@@ -14,6 +14,15 @@
 # ---- Store construction ----------------------------------------------------
 
 """
+$(TYPEDSIGNATURES)
+
+Return `true` when the InfraStore store of `store` is read-only. Read it from the store, not
+from `TimeSeriesManager`: a read-only load of an artifact with no catalog opens a writable
+scratch store.
+"""
+is_read_only(store::Store) = InfraStore.read_only(store.inner)
+
+"""
     open_infrastore_store(path; read_only=false)
 
 Open an existing on-disk InfraStore store from its `.h5` base path.

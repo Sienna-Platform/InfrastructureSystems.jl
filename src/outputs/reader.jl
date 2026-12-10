@@ -8,19 +8,22 @@ struct OutputsReader
 end
 
 """
-    open_outputs_reader(dir) -> OutputsReader
+    open_outputs_reader(dir; check) -> OutputsReader
 
-Read and validate `outputs.json` in `dir`. Check that `outputs.h5` and the bundle directory
+Read and validate `outputs.json` in `dir`. Call `check` on the JSON form of the document (a
+`Dict{String, Any}`) after validation. `check` throws to reject the document. The default
+does nothing. Check that `outputs.h5` and the bundle directory
 of every declared system exist. Warn when the status is `RUNNING`: the run is in progress or
 ended without a final status, and datasets can be partly written.
 """
-function open_outputs_reader(dir::AbstractString)
+function open_outputs_reader(dir::AbstractString; check::Function = _no_document_check)
     json_path = joinpath(dir, _JSON_FILE_NAME)
     if !isfile(json_path)
         throw(ArgumentError("artifact $dir has no $_JSON_FILE_NAME"))
     end
     doc = read_outputs_document(json_path)
     validate_document(doc)
+    check(_document_json(doc))
     if !isfile(joinpath(dir, _H5_FILE_NAME))
         throw(ArgumentError("artifact $dir has no $_H5_FILE_NAME"))
     end
