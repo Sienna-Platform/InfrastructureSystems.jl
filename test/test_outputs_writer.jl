@@ -79,6 +79,38 @@ end
 # A bundle writer object for every system of `m`.
 _bundle_systems(m) = Dict(uuid => _MockSystem() for uuid in keys(IS.get_systems(m)))
 
+const _ATTACHMENT =
+    IS.OutputAttachment(; name = "factors", format = "test_format", format_version = 1)
+
+function _single_meta_with_attachment()
+    m = _single_meta()
+    i = outputs_model_index(m, "model")
+    m.models[i] = _with(m.models[i]; attachments = [_ATTACHMENT])
+    return m
+end
+
+# Write every dataset, table, and bundle of `m`, but no attachment.
+function _write_all_but_attachments!(w, m, dir)
+    for (k, v) in _all_values(m)
+        IS.write_values!(w, k[1], k[2:end], v)
+    end
+    for ((model, name), cols) in _all_tables(m)
+        IS.write_table!(w, model, name, cols)
+    end
+    for name in values(IS.get_systems(m))
+        mkpath(joinpath(dir, name))
+    end
+    return
+end
+
+function _write_marker!(g::HDF5.Group)
+    g["marker"] = Int64[1, 2, 3]
+    HDF5.attributes(g)["format_version"] = 1
+    return
+end
+
+_fail_inside(::HDF5.Group) = error("attachment producer failed")
+
 @testset "outputs writer: one-shot write then raw read with HDF5" begin
     m = _single_meta()
     dir = mktempdir()
@@ -490,4 +522,144 @@ end
     @test !isopen(w.file)
     @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.FAILED
+end
+
+@testset "outputs writer: write_attachment! writes a group that finalize! accepts" begin
+    m = _single_meta_with_attachment()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    _write_all_but_attachments!(w, m, dir)
+    IS.write_attachment!(_write_marker!, w, "model", "factors")
+    IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+    HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
+        @test read(f["/model/attachments/factors/marker"]) == Int64[1, 2, 3]
+        @test read(HDF5.attributes(f["/model/attachments/factors"])["format_version"]) == 1
+    end
+end
+
+@testset "outputs writer: SUCCESSFULLY_FINALIZED needs every attachment" begin
+    m = _single_meta_with_attachment()
+    success = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    _write_all_but_attachments!(w, m, dir)
+    @test_throws "model model: attachment factors was never written" IS.finalize!(
+        w; status = success)
+    @test w.document.status == IS.Simulation.RunStatus.RUNNING && isopen(w.file)
+    IS.write_attachment!(_write_marker!, w, "model", "factors")
+    IS.finalize!(w; status = success)
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) == success
+end
+
+@testset "outputs writer: write_attachment! refuses undeclared, repeated, and late writes" begin
+    m = _single_meta_with_attachment()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    @test_throws "model model: no attachment nope" IS.write_attachment!(
+        _write_marker!, w, "model", "nope")
+    @test_throws "unknown model nope" IS.write_attachment!(
+        _write_marker!, w, "nope", "factors")
+    IS.write_attachment!(_write_marker!, w, "model", "factors")
+    @test_throws "model model: attachment factors is already written" IS.write_attachment!(
+        _write_marker!, w, "model", "factors")
+    IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
+    @test_throws "is not running" IS.write_attachment!(
+        _write_marker!,
+        w,
+        "model",
+        "factors",
+    )
+end
+
+@testset "outputs writer: a failure inside the attachment producer fails the run" begin
+    m = _single_meta_with_attachment()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    _write_all_but_attachments!(w, m, dir)
+    @test_throws "attachment producer failed" IS.write_attachment!(
+        _fail_inside, w, "model", "factors")
+    @test_throws "attachment factors was never written" IS.finalize!(
+        w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+    IS.abort!(w)
+    @test !isopen(w.file)
+    @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
+          IS.Simulation.RunStatus.FAILED
+end
+
+@testset "outputs writer: write_outputs rejects a declared attachment before any write" begin
+    m = _single_meta_with_attachment()
+    dir = joinpath(mktempdir(), "out")
+    @test_throws "model model: attachment factors cannot be written by write_outputs" IS.write_outputs(
+        dir, m; axis_data = simulation_axis_data(m), values = _all_values(m),
+        tables = _all_tables(m), systems = _bundle_systems(m))
+    @test !ispath(dir)
+end
+
+@testset "outputs writer: write_attachment! closes the group after a failed producer" begin
+    m = _single_meta_with_attachment()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    _write_all_but_attachments!(w, m, dir)
+    group = Ref{HDF5.Group}()
+    function _capture!(g::HDF5.Group)
+        group[] = g
+        error("attachment producer failed")
+    end
+    @test_throws "attachment producer failed" IS.write_attachment!(
+        _capture!, w, "model", "factors")
+    @test !isvalid(group[])
+    IS.abort!(w)
+end
+
+@testset "outputs convention check" begin
+    m = _single_meta()
+    axis_data = simulation_axis_data(m)
+    seen = Ref{Any}(nothing)
+    function _record(json)
+        seen[] = json
+        return
+    end
+    _reject(json) = error("convention check failed")
+
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = axis_data, check = _record)
+    @test seen[] isa Dict{String, Any}
+    @test seen[]["models"][1]["name"] == "model"
+    IS.abort!(w)
+
+    bad = joinpath(mktempdir(), "out")
+    @test_throws "convention check failed" IS.open_outputs_writer(
+        bad, m; axis_data = axis_data, check = _reject)
+    @test !ispath(bad)
+    @test_throws "convention check failed" IS.write_outputs(
+        bad, m; axis_data = axis_data, values = _all_values(m),
+        tables = _all_tables(m), systems = _bundle_systems(m), check = _reject)
+    @test !ispath(bad)
+
+    ok = mktempdir()
+    IS.write_outputs(ok, m; axis_data = axis_data, values = _all_values(m),
+        tables = _all_tables(m), systems = _bundle_systems(m))
+    @test IS.get_document(IS.open_outputs_reader(ok)) isa IS.OutputsDocument
+    @test IS.get_document(IS.open_outputs_reader(ok; check = _record)) isa
+          IS.OutputsDocument
+    @test_throws "convention check failed" IS.open_outputs_reader(ok; check = _reject)
+end
+
+@testset "outputs writer: write_attachment! retries after a failed producer" begin
+    m = _single_meta_with_attachment()
+    dir = mktempdir()
+    w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+    _write_all_but_attachments!(w, m, dir)
+    function _partial!(g::HDF5.Group)
+        g["leftover"] = Int64[9]
+        error("attachment producer failed")
+    end
+    @test_throws "attachment producer failed" IS.write_attachment!(
+        _partial!, w, "model", "factors")
+    IS.write_attachment!(_write_marker!, w, "model", "factors")
+    IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+    HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
+        @test read(f["/model/attachments/factors/marker"]) == Int64[1, 2, 3]
+        @test !haskey(f, "/model/attachments/factors/leftover")
+    end
 end

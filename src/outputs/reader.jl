@@ -8,19 +8,22 @@ struct OutputsReader
 end
 
 """
-    open_outputs_reader(dir) -> OutputsReader
+    open_outputs_reader(dir; check) -> OutputsReader
 
-Read and validate `outputs.json` in `dir`. Check that `outputs.h5` and the bundle directory
+Read and validate `outputs.json` in `dir`. Call `check` on the JSON form of the document (a
+`Dict{String, Any}`) after validation. `check` throws to reject the document. The default
+does nothing. Check that `outputs.h5` and the bundle directory
 of every declared system exist. Warn when the status is `RUNNING`: the run is in progress or
 ended without a final status, and datasets can be partly written.
 """
-function open_outputs_reader(dir::AbstractString)
+function open_outputs_reader(dir::AbstractString; check::Function = _no_document_check)
     json_path = joinpath(dir, _JSON_FILE_NAME)
     if !isfile(json_path)
         throw(ArgumentError("artifact $dir has no $_JSON_FILE_NAME"))
     end
     doc = read_outputs_document(json_path)
     validate_document(doc)
+    check(_document_json(doc))
     if !isfile(joinpath(dir, _H5_FILE_NAME))
         throw(ArgumentError("artifact $dir has no $_H5_FILE_NAME"))
     end
@@ -309,4 +312,47 @@ function read_table(
             (column, v) in zip(table.columns, column_values)
         ),
     )
+end
+
+# Callable for `HDF5.h5open`: applies `f` to the attachment group of the opened file.
+struct _AttachmentGroupReader{F <: Function} <: Function
+    f::F
+    path::String
+    model_name::String
+    attachment_name::String
+end
+
+function (r::_AttachmentGroupReader)(file::HDF5.File)
+    if !haskey(file, r.path)
+        throw(
+            ArgumentError(
+                "model $(r.model_name): attachment $(r.attachment_name) has no HDF5 group $(r.path)",
+            ),
+        )
+    end
+    return r.f(file[r.path])
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Call `f(group)` with the read-only HDF5 group of the attachment `attachment_name` of the
+model `model_name`. Return the result of `f`. IS does not interpret the group. The file
+closes when `f` returns or throws. Do not use the group outside `f`.
+Throws `ArgumentError` when the attachment is not declared or its group is missing.
+"""
+function open_attachment(
+    f::Function,
+    reader::OutputsReader,
+    model_name::AbstractString,
+    attachment_name::AbstractString,
+)
+    get_attachment(_find_model(reader.document, model_name), attachment_name)
+    group_reader = _AttachmentGroupReader(
+        f,
+        attachment_path(model_name, attachment_name),
+        String(model_name),
+        String(attachment_name),
+    )
+    return HDF5.h5open(group_reader, _h5_path(reader), "r")
 end
