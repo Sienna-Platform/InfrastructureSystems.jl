@@ -7272,6 +7272,59 @@ function _create_reader_system(n)
     return sys, comps
 end
 
+@testset "Test reader entry lookup by owner" begin
+    sys, comps = _create_reader_system(3)
+    t0, res = READER_T0, READER_RES
+    for (i, c) in enumerate(comps[1:2])
+        IS.add_time_series!(sys, c,
+            IS.Deterministic(;
+                data = SortedDict(t0 => [Float64(i), 0.0], t0 + res => [0.0, 0.0]),
+                name = "load", resolution = res))
+        IS.add_time_series!(sys, c,
+            IS.SingleTimeSeries(;
+                data = TimeSeries.TimeArray(
+                    range(t0; length = 3, step = res), fill(Float64(i), 3)),
+                name = "load"))
+    end
+    # Two forecasts of one owner that differ only in features.
+    for zone in ("a", "b")
+        IS.add_time_series!(sys, comps[2],
+            IS.Deterministic(;
+                data = SortedDict(t0 => [1.0, 2.0], t0 + res => [3.0, 4.0]),
+                name = "zonal", resolution = res); features = Dict("zone" => zone))
+    end
+
+    reader =
+        IS.build_forecast_reader(sys, IS.Deterministic; resolution = res, name = "load")
+    IS.read_forecast_window!(reader, t0)
+    for (i, c) in enumerate(comps[1:2])
+        index = IS.get_forecast_entry_index(reader, c)
+        @test IS.get_forecast_reader_entries(reader)[index].owner === c
+        @test IS.get_forecast_window(reader, index) == [Float64(i), 0.0]
+    end
+    @test_throws ArgumentError IS.get_forecast_entry_index(reader, comps[3])
+    # A repeated read is a no-op; a read at another timestamp still moves the reader.
+    first_index = IS.get_forecast_entry_index(reader, comps[1])
+    IS.read_forecast_window!(reader, t0)
+    @test IS.get_forecast_window(reader, first_index) == [1.0, 0.0]
+    IS.read_forecast_window!(reader, t0 + res)
+    @test IS.get_forecast_window(reader, first_index) == [0.0, 0.0]
+    IS.read_forecast_window!(reader, t0)
+    @test IS.get_forecast_window(reader, first_index) == [1.0, 0.0]
+
+    zonal =
+        IS.build_forecast_reader(sys, IS.Deterministic; resolution = res, name = "zonal")
+    @test_throws ArgumentError IS.get_forecast_entry_index(zonal, comps[2])
+
+    static = IS.build_static_time_series_reader(sys; resolution = res, name = "load")
+    IS.read_static_time_series_values!(static, t0)
+    for (i, c) in enumerate(comps[1:2])
+        index = IS.get_static_time_series_entry_index(static, c)
+        @test IS.get_static_time_series_value(static, index) == Float64(i)
+    end
+    @test_throws ArgumentError IS.get_static_time_series_entry_index(static, comps[3])
+end
+
 @testset "Test ForecastReader with shared forecasts" begin
     sys, comps = _create_reader_system(4)
     t0, res = READER_T0, READER_RES
