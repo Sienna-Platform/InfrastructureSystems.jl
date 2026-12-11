@@ -317,7 +317,7 @@ Base.zero(c::EnergyInputCurve{T, U}) where {T, U} = EnergyInputCurve(;
     energy_input_type = get_energy_input_type(c),
 )
 
-"Get the units of the energy input quantity, e.g. `u\"MMBtu\"`; `energy_input_cost` is currency per one of these"
+"Get the units of the energy input quantity, e.g. `u\"MMBtu\"`; see [`get_energy_input_cost_units`](@ref) for the price unit"
 get_energy_input_units(c::EnergyInputCurve) = get_y_units(c) * Unitful.hr
 
 "Get the units `energy_input_cost` and its time series are in, e.g. `u\"USD/GJ\"`"
