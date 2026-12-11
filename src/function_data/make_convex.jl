@@ -443,7 +443,7 @@ end
 """
     increasing_curve_convex_approximation(cost::EnergyInputCurve; kwargs...)
 
-Delegates to underlying ValueCurve. Preserves `power_units`, `energy_input_units`, `energy_input_cost`, `startup_energy_input_offtake`, `vom_cost`, `energy_input_type`.
+Delegates to underlying ValueCurve. Preserves `power_units`, `energy_input_units`, `energy_input_cost`, `energy_input_cost_units`, `startup_energy_input_offtake`, `vom_cost`, `energy_input_type`.
 """
 function increasing_curve_convex_approximation(
     cost::EnergyInputCurve;
@@ -465,6 +465,7 @@ function increasing_curve_convex_approximation(
         value_curve = convex_vc,
         power_units = get_power_units(cost),
         energy_input_units = get_energy_input_units(cost),
+        energy_input_cost_units = get_energy_input_cost_units(cost),
         energy_input_cost = get_energy_input_cost(cost),
         energy_input_cost_time_series = get_energy_input_cost_time_series(cost),
         startup_energy_input_offtake = get_startup_energy_input_offtake(cost),

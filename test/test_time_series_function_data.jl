@@ -328,7 +328,12 @@ end
         @test IS.is_time_series_backed(cc) == true
         @test IS.get_time_series_key(cc) == forecast_key(IS.LinearFunctionData)
 
-        fc = IS.EnergyInputCurve(ts_io, IS.CommodityUnits.MMBtu, 1.0)
+        fc = IS.EnergyInputCurve(
+            ts_io,
+            IS.CommodityUnits.MMBtu,
+            1.0,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+        )
         @test IS.is_time_series_backed(fc) == true
         # get_time_series_key is undefined for EnergyInputCurve — resolve through the value
         # curve (or get_energy_input_cost) explicitly.
@@ -401,7 +406,12 @@ end
         @test IS.get_power_units(cc) == IS.SystemBaseUnit()
 
         # EnergyInputCurve preserves energy_input_cost
-        fc = IS.EnergyInputCurve(ts_io, IS.CommodityUnits.MMBtu, 5.0)
+        fc = IS.EnergyInputCurve(
+            ts_io,
+            IS.CommodityUnits.MMBtu,
+            5.0,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+        )
         @test IS.get_energy_input_cost(fc) == 5.0
     end
 end

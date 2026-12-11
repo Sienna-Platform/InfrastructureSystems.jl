@@ -256,6 +256,7 @@
         vom_cost = IS.LinearCurve(0.5)
         energy_input_curve_convex =
             IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                energy_input_cost_units = IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
                 value_curve = ioc_convex,
                 power_units = IS.NaturalUnit(),
                 energy_input_cost = 25.0,
@@ -279,6 +280,7 @@
         vom_cost_2 = IS.LinearCurve(1.0)
         energy_input_curve_concave =
             IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                energy_input_cost_units = IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
                 value_curve = ioc_concave,
                 power_units = IS.SystemBaseUnit(),
                 energy_input_cost = 30.0,
@@ -300,6 +302,7 @@
         inc_convex = IS.IncrementalCurve(psd_convex, 0.0)
         energy_input_curve_inc =
             IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                energy_input_cost_units = IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
                 value_curve = inc_convex,
                 power_units = IS.NaturalUnit(),
                 energy_input_cost = 20.0,
@@ -321,6 +324,8 @@
             ioc_invalid = IS.InputOutputCurve(pld_invalid)
             energy_input_curve_invalid =
                 IS.EnergyInputCurve(; energy_input_units = IS.CommodityUnits.MMBtu,
+                    energy_input_cost_units = IS.CommodityUnits.USD /
+                                              IS.CommodityUnits.MMBtu,
                     value_curve = ioc_invalid,
                     power_units = IS.NaturalUnit(),
                     energy_input_cost = 25.0,
@@ -331,4 +336,23 @@
             )
         end
     end
+end
+
+@testset "increasing_curve_convex_approximation keeps the EnergyInputCurve price unit" begin
+    usd_per_gj = IS.CommodityUnits.USD / Unitful.GJ
+    concave = IS.EnergyInputCurve(;
+        value_curve = IS.InputOutputCurve(
+            IS.PiecewiseLinearData([
+                (x = 0.0, y = 0.0),
+                (x = 1.0, y = 2.0),
+                (x = 2.0, y = 3.0),
+            ]),
+        ),
+        power_units = IS.NU,
+        energy_input_units = IS.CommodityUnits.MMBtu,
+        energy_input_cost = 30.0,
+        energy_input_cost_units = usd_per_gj,
+    )
+    result = IS.increasing_curve_convex_approximation(concave)
+    @test IS.get_energy_input_cost_units(result) == usd_per_gj
 end
