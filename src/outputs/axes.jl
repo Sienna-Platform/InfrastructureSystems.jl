@@ -194,6 +194,10 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
         "model $model_name: duplicate table name",
         (table.name for table in model.tables),
     )
+    _check_unique(
+        "model $model_name: duplicate attachment name",
+        (attachment.name for attachment in model.attachments),
+    )
     for table in model.tables
         _check_unique(
             "model $model_name: table $(table.name) has a duplicate column name",
@@ -202,6 +206,17 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
     end
     return
 end
+
+# Default `check` of the outputs reader and writer.
+_no_document_check(::Dict{String, Any}) = nothing
+
+_plain_json(x::AbstractDict) =
+    Dict{String, Any}(string(k) => _plain_json(v) for (k, v) in x)
+_plain_json(x::AbstractVector) = Any[_plain_json(v) for v in x]
+_plain_json(x) = x
+
+# The JSON form of `doc` for a `check` function, as plain `Dict`s and `Vector`s.
+_document_json(doc::OutputsDocument) = _plain_json(_encode_document(doc))::Dict{String, Any}
 
 """
 Check an outputs document. First validate it against the outputs JSON schema. That step
@@ -253,4 +268,27 @@ function validate_document(doc::OutputsDocument)
         _check_model(doc, model)
     end
     return
+end
+
+"""
+Resolve `labels` to the ids and names of components of type `U` in `sys`. Return `(ids,
+names)`: `ids` is a `Vector{Int}` with one id per label. `ids` is empty only when components of type
+`U` have no ids. A label that matches no component of type `U` is an error: the domain method
+must throw and name the label. `names` is a `Vector{String}`. A domain package adds methods
+for its system type.
+"""
+function resolve_ids_and_names(sys, ::Type{U}, labels::Vector{String}) where {U}
+    throw(
+        ArgumentError(
+            "resolve_ids_and_names is not implemented for system type $(typeof(sys)).",
+        ),
+    )
+end
+
+"""
+Return the directory name of the system bundle with the given UUID. The `systems` map of an
+`OutputsDocument` uses this name.
+"""
+function system_bundle_dirname(uuid::Union{Base.UUID, AbstractString})
+    return "system-$(uuid)"
 end

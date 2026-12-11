@@ -208,6 +208,14 @@ function to_openapi(table::OutputTable, model_name::AbstractString)
     )
 end
 
+function to_openapi(attachment::OutputAttachment)
+    return InfrastructureOutputSchemas.Attachment(;
+        name = attachment.name,
+        format = attachment.format,
+        format_version = attachment.format_version,
+    )
+end
+
 function to_openapi(model::OutputsModel)
     return InfrastructureOutputSchemas.Model(;
         name = model.name,
@@ -224,6 +232,9 @@ function to_openapi(model::OutputsModel)
         datasets = [to_openapi(dataset, model.name) for dataset in model.datasets],
         tables = _absent_if_empty([
             to_openapi(table, model.name) for table in model.tables
+        ]),
+        attachments = _absent_if_empty([
+            to_openapi(attachment) for attachment in model.attachments
         ]),
     )
 end
@@ -416,6 +427,23 @@ function _tables_from_openapi(
     return [from_openapi(table, model_name) for table in tables]
 end
 
+function from_openapi(attachment::InfrastructureOutputSchemas.Attachment)
+    return OutputAttachment(;
+        name = attachment.name,
+        format = attachment.format,
+        format_version = attachment.format_version,
+    )
+end
+
+_attachments_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) =
+    OutputAttachment[]
+
+function _attachments_from_openapi(
+    attachments::Vector{InfrastructureOutputSchemas.Attachment},
+)
+    return [from_openapi(attachment) for attachment in attachments]
+end
+
 function from_openapi(model::InfrastructureOutputSchemas.Model)
     return OutputsModel(;
         name = model.name,
@@ -426,6 +454,7 @@ function from_openapi(model::InfrastructureOutputSchemas.Model)
         axes = OutputAxis[from_openapi(axis, model.name) for axis in model.axes],
         datasets = [from_openapi(dataset, model.name) for dataset in model.datasets],
         tables = _tables_from_openapi(model.name, model.tables),
+        attachments = _attachments_from_openapi(model.attachments),
     )
 end
 
