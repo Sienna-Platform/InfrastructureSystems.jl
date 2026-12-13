@@ -786,6 +786,38 @@ end
     end
 end
 
+@testset "HeatLossCurve" begin
+    MMBtu, GJ = IS.CommodityUnits.MMBtu, Unitful.GJ
+    vc = IS.LinearCurve(0.5, 15.0)
+    hl = IS.HeatLossCurve(vc, IS.NU, MMBtu)
+    @test (IS.get_x_units(hl), IS.get_y_units(hl)) == (Unitful.MW, MMBtu / Unitful.hr)
+    @test IS.get_energy_input_units(hl) == MMBtu
+    @test hl == IS.HeatLossCurve(; value_curve = vc, power_units = IS.NU,
+        energy_input_units = MMBtu)
+    @test hl != IS.HeatLossCurve(vc, IS.NU, GJ)
+    @test IS.serialize(hl)["energy_input_units"] == "MMBtu"
+    for U in (IS.NU, IS.CU, IS.SU), units in (MMBtu, GJ)
+        c = IS.HeatLossCurve(vc, U, units)
+        @test IS.deserialize(IS.HeatLossCurve, IS.serialize(c)) == c
+        @test IS.deserialize(typeof(c), IS.serialize(c)) == c
+    end
+    # Lost heat is energy, so a fuel volume or a power is refused
+    @test_throws r"energy" IS.HeatLossCurve(vc, IS.NU, Unitful.L)
+    @test_throws r"energy" IS.HeatLossCurve(vc, IS.NU, Unitful.MW)
+    @test_throws UndefKeywordError IS.HeatLossCurve(; value_curve = vc, power_units = IS.NU)
+    # A change of base moves the power axis only: heat has no per-unit base
+    rebased = IS.convert_power_units(hl, IS.SU, 0.5, 1.0)
+    @test IS.get_power_units(rebased) == IS.SU
+    @test IS.get_energy_input_units(rebased) == MMBtu
+    @test IS.get_proportional_term(IS.get_function_data(rebased)) == 0.25
+    @test IS.get_constant_term(IS.get_function_data(rebased)) == 15.0
+    @test IS.convert_power_units(hl, IS.NU, 0.5, 1.0) === hl
+    @test zero(hl) == IS.HeatLossCurve(zero(IS.ValueCurve), IS.NU, MMBtu)
+    @test sprint(show, "text/plain", hl; context = :compact => true) ==
+          "HeatLossCurve with power_units NU, energy_input_units MMBtu, and value_curve:\n  " *
+          sprint(show, "text/plain", vc; context = :compact => true)
+end
+
 @testset "axis units" begin
     vc = IS.LinearCurve(1.0, 1.0)
     MW, kA, MMBtu = Unitful.MW, Unitful.kA, IS.CommodityUnits.MMBtu
