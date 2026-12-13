@@ -15,9 +15,10 @@ move at all.
 | [`CostCurve`](@ref) | power (`MW`)                 | cost rate (`USD/h`)             |
 | [`EnergyInputCurve`](@ref) | power (`MW`)                 | energy input rate, free (e.g. `MMBtu/h`) |
 | [`LossCurve`](@ref) | free: power (`MW`) or current (`kA`) | power (`MW`)            |
+| [`HeatLossCurve`](@ref) | power (`MW`)                 | heat rate, free (e.g. `MMBtu/h`) |
 
-Subtypes are [`ProductionVariableCostCurve`](@ref) (costs) and
-[`LossCurve`](@ref) (losses). Methods common to both belong here; methods that
+Subtypes are [`ProductionVariableCostCurve`](@ref) (costs), [`LossCurve`](@ref) (power
+losses) and [`HeatLossCurve`](@ref) (heat losses). Methods common to both belong here; methods that
 require a `vom_cost` belong on `ProductionVariableCostCurve`.
 """
 abstract type ValueCurveWithUnits{
