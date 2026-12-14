@@ -13,7 +13,7 @@ move at all.
 | Family              | `X` (x-axis quantity)        | `Y` (y-axis quantity)           |
 |:--------------------|:-----------------------------|:--------------------------------|
 | [`CostCurve`](@ref) | power (`MW`)                 | cost rate (`USD/h`)             |
-| [`FuelCurve`](@ref) | power (`MW`)                 | fuel rate, free (e.g. `MMBtu/h`) |
+| [`EnergyInputCurve`](@ref) | power (`MW`)                 | energy input rate, free (e.g. `MMBtu/h`) |
 | [`LossCurve`](@ref) | free: power (`MW`) or current (`kA`) | power (`MW`)            |
 
 Subtypes are [`ProductionVariableCostCurve`](@ref) (costs) and
@@ -73,7 +73,7 @@ is_time_series_backed(curve::ValueCurveWithUnits) =
     is_time_series_backed(get_value_curve(curve))
 
 "Get the `TimeSeriesKey` from the underlying `ValueCurve` of a time-series-backed curve."
-# `FuelCurve` shadows this: it has a second, independently TS-backed field.
+# `EnergyInputCurve` shadows this: it has a second, independently TS-backed field.
 get_time_series_key(
     curve::ValueCurveWithUnits{<:ValueCurve{<:TimeSeriesFunctionData}},
 ) = get_time_series_key(get_value_curve(curve))

@@ -159,8 +159,8 @@ end
 
 """
 The keys a *scalar-valued* time series field may hold — a time-series-backed
-curve's `initial_input` and `input_at_zero`, a `FuelCurve`'s
-`fuel_cost_time_series`.
+curve's `initial_input` and `input_at_zero`, an `EnergyInputCurve`'s
+`energy_input_cost_time_series`.
 
 A closed union of concrete key types rather than the abstract
 [`TimeSeriesKey`](@ref), for the same reason the fields it types are read in

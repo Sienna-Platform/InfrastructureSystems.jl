@@ -1,5 +1,5 @@
 """
-A cost (or fuel) curve that wraps a [`FunctionData`](@ref) and declares how to interpret it.
+A cost (or energy input) curve that wraps a [`FunctionData`](@ref) and declares how to interpret it.
 
 `ValueCurve` adds meaning to raw function data. The three concrete families differ in what
 the y-axis represents for a given production quantity x:
@@ -33,13 +33,13 @@ get_function_data(curve::ValueCurve) = curve.function_data
 get_input_at_zero(curve::ValueCurve) = curve.input_at_zero
 
 """
-A curve where `y = f(x)` — the **total** cost or fuel at production level `x`.
+A curve where `y = f(x)` — the **total** cost or energy input at production level `x`.
 
 Use when your data directly gives total output vs. input: e.g., total \$/h at each MW level,
 or total MBTU/h from a heat rate curve fit. The y-axis is an absolute quantity, not a rate.
 
 - In a [`CostCurve`](@ref): x = MW, y = \$/h
-- In a [`FuelCurve`](@ref): x = MW, y = MMBtu/h (or other `fuel_units`)
+- In an [`EnergyInputCurve`](@ref): x = MW, y = MMBtu/h (or other `energy_input_units`)
 
 Use [`IncrementalCurve`](@ref) if your data is in marginal-rate form (e.g., a bid stack).
 """
@@ -79,7 +79,7 @@ has a constant \$/MWh price. This is the native format for market offers and inc
 heat rate data.
 
 - In a [`CostCurve`](@ref): x = MW, y = \$/MWh (marginal cost)
-- In a [`FuelCurve`](@ref): x = MW, y = MMBtu/MWh (incremental heat rate)
+- In an [`EnergyInputCurve`](@ref): x = MW, y = MMBtu/MWh (incremental heat rate)
 
 `initial_input` stores the **total cost at the minimum production point** `x_coords[1]`.
 It is not part of the curve itself — it anchors the absolute cost level and is required to
@@ -108,12 +108,12 @@ IncrementalCurve{T}(
 """
 A curve where `y = f(x)/x` — the **average rate** (total cost divided by production) at `x`.
 
-Use when your data source gives average efficiency: total fuel consumed per unit output,
+Use when your data source gives average efficiency: total energy input per unit output,
 which is common in generator heat rate tables that report MBTU/MWh as a function of MW
 (not the incremental/marginal rate, but the average over the whole output).
 
 - In a [`CostCurve`](@ref): x = MW, y = \$/MWh (average, not marginal)
-- In a [`FuelCurve`](@ref): x = MW, y = MMBtu/MWh (average heat rate)
+- In an [`EnergyInputCurve`](@ref): x = MW, y = MMBtu/MWh (average heat rate)
 
 `initial_input` stores the **total cost at the minimum production point** `x_coords[1]`,
 required to convert this curve to an [`InputOutputCurve`](@ref).
