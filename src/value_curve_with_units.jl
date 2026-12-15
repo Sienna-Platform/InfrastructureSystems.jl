@@ -142,9 +142,19 @@ function deserialize(::Type{T}, data::Dict) where {T <: ValueCurveWithUnits}
     # `T` may carry parameters (`typeof(curve)`, a `CurrentLossCurve` field), which have no
     # keyword constructor; build through the family's and check the result against `T`.
     family = Base.typename(T).wrapper
-    curve = family(; vals..., power_units = _unit_system_instance(data["power_units"]))
+    curve = try
+        family(; vals..., power_units = _unit_system_instance(data["power_units"]))
+    catch e
+        _rethrow_deserialize_error(e, family)
+    end
     return curve::T
 end
+
+# A required keyword with no serialized key names the key, not a bare UndefKeywordError.
+_rethrow_deserialize_error(e::UndefKeywordError, family) = throw(
+    ArgumentError("cannot deserialize $(nameof(family)): no \"$(e.var)\" key"),
+)
+_rethrow_deserialize_error(_, _) = rethrow()
 
 Base.show(io::IO, m::MIME"text/plain", curve::ValueCurveWithUnits) =
     (get(io, :compact, false)::Bool ? _show_compact : _show_expanded)(io, m, curve)
@@ -159,6 +169,6 @@ function _show_expanded(io::IO, ::MIME"text/plain", curve::ValueCurveWithUnits)
     end
     print(io, "\n  power_units: $(get_power_units(curve))")
     for (key, units) in pairs(_free_axis_units(curve))
-        print(io, "\n  $key: $units")
+        print(io, "\n  $key: $(_units_string(units))")
     end
 end
