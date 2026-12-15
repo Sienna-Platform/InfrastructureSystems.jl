@@ -190,6 +190,16 @@ function _check_energy_input_cost_units(
     return
 end
 
+# A serialized curve must name its price unit.
+function _check_required_keys(::Type{<:EnergyInputCurve}, data::Dict)
+    haskey(data, "energy_input_cost_units") && return
+    throw(
+        ArgumentError(
+            "cannot deserialize EnergyInputCurve: no \"energy_input_cost_units\" key",
+        ),
+    )
+end
+
 _normalize_energy_input_cost(::Nothing) = nothing
 _normalize_energy_input_cost(x::Real) = Float64(x)
 
