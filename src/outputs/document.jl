@@ -54,9 +54,18 @@ function _find_dataset(model::OutputsModel, name::AbstractString)
     return model.datasets[i]
 end
 
+_axes_by_name(model::OutputsModel) =
+    Dict{String, OutputAxis}(axis_name(axis) => axis for axis in model.axes)
+
 # The axes of the dataset in storage order, as the document `axes` list them.
-function _dataset_axes(model::OutputsModel, dataset::OutputDataset)
-    by_name = Dict{String, OutputAxis}(axis_name(axis) => axis for axis in model.axes)
+_dataset_axes(model::OutputsModel, dataset::OutputDataset) =
+    _dataset_axes(_axes_by_name(model), model, dataset)
+
+function _dataset_axes(
+    by_name::Dict{String, OutputAxis},
+    model::OutputsModel,
+    dataset::OutputDataset,
+)
     return OutputAxis[_lookup_axis(by_name, model, name) for name in dataset.axes]
 end
 
@@ -85,6 +94,51 @@ Return the `OutputAxis` objects of `dataset` in storage order, the order of the 
 """
 get_dataset_axes(model::OutputsModel, dataset::OutputDataset) =
     _dataset_axes(model, dataset)
+
+"""
+$(TYPEDSIGNATURES)
+
+Return the column types of each component axis of `dataset`, in the order of the dataset
+axes. Each inner vector holds the `component_type` of each column of one axis. See also
+[`axis_signature`](@ref).
+"""
+function component_column_types(model::OutputsModel, dataset::OutputDataset)
+    types = Vector{String}[]
+    for axis in _dataset_axes(model, dataset)
+        _push_column_types!(types, axis)
+    end
+    return types
+end
+
+_push_column_types!(::Vector{Vector{String}}, ::OutputAxis) = nothing
+
+function _push_column_types!(types::Vector{Vector{String}}, axis::ComponentAxis)
+    push!(types, _column_types(axis))
+    return
+end
+
+_column_types(axis::ComponentAxis) =
+    String[column.component_type for column in axis.columns]
+
+"""
+$(TYPEDSIGNATURES)
+
+Return what each axis of `dataset` describes, in the order of the dataset axes: `"time"`,
+`"execution"`, or `"horizon"`; `"component:"` and the column types joined with `,`;
+`"label:"` and the axis name; `"aggregate:"` and the aggregate name without the subset.
+Datasets of one model with the same entry type, qualifiers, and axis signature must not
+share a row (see [`validate_document`](@ref)). See also
+[`component_column_types`](@ref).
+"""
+axis_signature(model::OutputsModel, dataset::OutputDataset) =
+    _axis_signature(_dataset_axes(model, dataset))
+
+_axis_signature(axes::Vector{OutputAxis}) = String[_signature_part(axis) for axis in axes]
+
+_signature_part(axis::Union{TimeAxis, ExecutionAxis, HorizonAxis}) = axis_name(axis)
+_signature_part(axis::ComponentAxis) = string("component:", join(_column_types(axis), ","))
+_signature_part(axis::LabelAxis) = string("label:", axis.name)
+_signature_part(axis::AggregateAxis) = string("aggregate:", axis.name)
 
 # Size of the dataset in Julia order: the reverse of the document `axes`.
 _dataset_dims(axes::Vector{OutputAxis}) = reverse(Int[axis_length(axis) for axis in axes])

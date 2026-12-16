@@ -455,3 +455,157 @@ end
     @test_throws r"model model: axis pipe_groups has no member_offsets" IS.read_axis_data(
         a, "model", "pipe_groups")
 end
+
+# Write `doc` with zero values in every dataset and return its reader.
+function _rule_reader(doc, axis_data)
+    dir = mktempdir()
+    IS.write_outputs(dir, doc; axis_data = axis_data, values = _all_values(doc),
+        tables = _all_tables(doc), systems = _bundle_systems(doc))
+    return IS.open_outputs_reader(dir)
+end
+
+# Axis data of a one-column component axis that holds the components of type `T` named `names`.
+function _named_axis_data(::Type{T}, data, names) where {T}
+    components = [IS.get_component(T, data, name) for name in names]
+    return IS.AxisData(
+        reshape(Int64[IS.get_id(c) for c in components], 1, :),
+        reshape(String[IS.get_name(c) for c in components], 1, :),
+    )
+end
+
+@testset "outputs: datasets on one zero-length axis are accepted" begin
+    reserves = IS.ComponentAxis(
+        [IS.ComponentAxisColumn("CompressorReserve"), IS.ComponentAxisColumn("Compressor")],
+        0,
+    )
+    doc = _rule_doc(
+        IS.OutputAxis[reserves],
+        [_rule_dataset("A__T__1", "A", reserves), _rule_dataset("A__T__2", "A", reserves)],
+    )
+    @test IS.validate_document(doc) === nothing
+    empty = IS.AxisData(zeros(Int64, 2, 0), Matrix{String}(undef, 2, 0))
+    reader = _rule_reader(doc, Dict(("model", "CompressorReserve__Compressor") => empty))
+    @test IS.validate_components(reader, "model", IS.SystemData()) === nothing
+    # one zero-length axis among the component and aggregate axes leaves no rows
+    compressors = _compressor_axis(3)
+    doc = _rule_doc(
+        IS.OutputAxis[compressors, reserves],
+        [
+            _rule_dataset("B__1", "B", compressors, reserves),
+            _rule_dataset("B__2", "B", compressors, reserves),
+        ],
+    )
+    @test IS.validate_document(doc) === nothing
+end
+
+@testset "outputs: overlapping rows on two subset axes are rejected" begin
+    data = IS.SystemData()
+    for name in ("c1", "c2", "c3", "c4")
+        IS.add_component!(data, Compressor(name))
+    end
+    a = _compressor_axis(2, "a")
+    b = _compressor_axis(2, "b")
+    doc = _rule_doc(
+        IS.OutputAxis[a, b],
+        [_rule_dataset("A__a", "A", a), _rule_dataset("A__b", "A", b)],
+    )
+    @test IS.validate_document(doc) === nothing
+    overlapping = Dict{Tuple{String, String}, IS.AbstractAxisData}(
+        ("model", "Compressor__a") => _named_axis_data(Compressor, data, ["c1", "c2"]),
+        ("model", "Compressor__b") => _named_axis_data(Compressor, data, ["c2", "c3"]),
+    )
+    dir = mktempdir()
+    @test_throws ArgumentError IS.open_outputs_writer(dir, doc; axis_data = overlapping)
+    @test_throws r"model model: datasets A__a and A__b of entry type A .*share a row: axis Compressor__a row 2 and axis Compressor__b row 1: ids \[2\], labels \[\"c2\"\]" IS.open_outputs_writer(
+        dir, doc; axis_data = overlapping)
+    @test !isfile(joinpath(dir, "outputs.json"))
+    disjoint = copy(overlapping)
+    disjoint[("model", "Compressor__b")] = _named_axis_data(Compressor, data, ["c3", "c4"])
+    reader = _rule_reader(doc, disjoint)
+    @test IS.validate_components(reader, "model", data) === nothing
+    # validate_components reads the rows from the file
+    HDF5.h5open(joinpath(IS.get_directory(reader), "outputs.h5"), "r+") do f
+        g = f["/model/axes/Compressor__b"]
+        HDF5.delete_object(g, "ids")
+        HDF5.delete_object(g, "labels")
+        g["ids"] = Int64[2 3]
+        g["labels"] = ["c2" "c3"]
+    end
+    @test_throws r"datasets A__a and A__b .*axis Compressor__a row 2 and axis Compressor__b row 1: ids \[2\]" IS.validate_components(
+        reader, "model", data)
+
+    # with two component positions, the axes must share a row at both
+    for name in ("p1", "p2")
+        IS.add_component!(data, Pipe(name))
+    end
+    x = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 1, "x")
+    y = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 1, "y")
+    port = IS.LabelAxis("port", ["in", "out"])
+    doc = _rule_doc(
+        IS.OutputAxis[a, b, x, y, port],
+        [
+            _rule_dataset("A__a_x", "A", a, port, x),
+            _rule_dataset("A__b_y", "A", b, port, y),
+        ],
+    )
+    two = copy(overlapping)
+    two[("model", "Pipe__x")] = _named_axis_data(Pipe, data, ["p1"])
+    two[("model", "Pipe__y")] = _named_axis_data(Pipe, data, ["p2"])
+    @test IS.validate_components(_rule_reader(doc, two), "model", data) === nothing
+    p1 = IS.get_id(IS.get_component(Pipe, data, "p1"))
+    two[("model", "Pipe__y")] = _named_axis_data(Pipe, data, ["p1"])
+    @test_throws Regex(
+        "datasets A__a_x and A__b_y .*axis Compressor__a row 2 and axis Compressor__b row 1: ids \\[2\\].*; axis Pipe__x row 1 and axis Pipe__y row 1: ids \\[$p1\\], labels \\[\"p1\"\\]",
+    ) IS.open_outputs_writer(mktempdir(), doc; axis_data = two)
+
+    # three datasets hold compressor c2; only the second and third also share a pipe
+    c = _compressor_axis(2, "c")
+    z = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 1, "z")
+    doc = _rule_doc(
+        IS.OutputAxis[a, b, c, x, y, z, port],
+        [
+            _rule_dataset("A__a_x", "A", a, port, x),
+            _rule_dataset("A__b_y", "A", b, port, y),
+            _rule_dataset("A__c_z", "A", c, port, z),
+        ],
+    )
+    three = copy(overlapping)
+    three[("model", "Compressor__c")] = _named_axis_data(Compressor, data, ["c4", "c2"])
+    three[("model", "Pipe__x")] = _named_axis_data(Pipe, data, ["p1"])
+    three[("model", "Pipe__y")] = _named_axis_data(Pipe, data, ["p2"])
+    three[("model", "Pipe__z")] = _named_axis_data(Pipe, data, ["p2"])
+    @test_throws r"datasets A__b_y and A__c_z .*axis Compressor__b row 1 and axis Compressor__c row 2: ids \[2\]" IS.open_outputs_writer(
+        mktempdir(), doc; axis_data = three)
+end
+
+@testset "outputs: shared aggregate rows are rejected" begin
+    data = IS.SystemData()
+    for i in 1:13
+        IS.add_component!(data, Pipe("p$i"))
+    end
+    x = IS.AggregateAxis("pipe_groups", 1, "x")
+    y = IS.AggregateAxis("pipe_groups", 2, "y")
+    doc = _rule_doc(
+        IS.OutputAxis[x, y],
+        [_rule_dataset("A__x", "A", x), _rule_dataset("A__y", "A", y)],
+    )
+    @test IS.validate_document(doc) === nothing
+    pipes(n) = fill("Pipe", n)
+    groups = Dict{Tuple{String, String}, IS.AbstractAxisData}(
+        ("model", "pipe_groups__x") =>
+            IS.AggregateAxisData(["g1"], [Int64[11, 12]], [pipes(2)]),
+        ("model", "pipe_groups__y") =>
+            IS.AggregateAxisData(
+                ["h1", "h2"],
+                [Int64[13], Int64[12, 11]],
+                [pipes(1), pipes(2)],
+            ),
+    )
+    @test_throws ArgumentError IS.open_outputs_writer(mktempdir(), doc; axis_data = groups)
+    @test_throws r"model model: datasets A__x and A__y of entry type A .*share a row: axis pipe_groups__x row 1 \(g1\) and axis pipe_groups__y row 2 \(h2\): member ids \[11, 12\]" IS.open_outputs_writer(
+        mktempdir(), doc; axis_data = groups)
+    # member sets that overlap without being equal are different rows
+    groups[("model", "pipe_groups__y")] =
+        IS.AggregateAxisData(["h1", "h2"], [Int64[11], Int64[12, 13]], [pipes(1), pipes(2)])
+    @test IS.validate_components(_rule_reader(doc, groups), "model", data) === nothing
+end

@@ -800,3 +800,134 @@ end
     end
     IS.validate_document(_set_entry(single(), "model"; attachments = [a]))
 end
+
+const _RULE_UUID = "11111111-2222-3333-4444-555555555555"
+
+# A document with one model, `model`, that has `axes` and `datasets`.
+function _rule_doc(axes::Vector{IS.OutputAxis}, datasets::Vector{IS.OutputDataset})
+    model = IS.OutputsModel(;
+        name = "model", model_type = "emulation", source_data_uuid = _RULE_UUID,
+        supports_realized_values_post_calculation = false,
+        settings = Dict{String, Any}(), axes = axes, datasets = datasets,
+    )
+    return IS.OutputsDocument(
+        "single", IS.ProducerInfo("Test", "0.1.0", "julia $VERSION"),
+        Dict(_RULE_UUID => IS.system_bundle_dirname(_RULE_UUID)), [model],
+    )
+end
+
+# A dataset of entry type `entry_type` on `axes`, in storage order.
+function _rule_dataset(name, entry_type, axes...; qualifiers = Dict{String, String}())
+    return IS.dataset_descriptor(
+        name, entry_type, IS.OutputAxis[axes...];
+        quantity_kind = "VolumeFlow", unit_system = IS.NU, natural_units = "m3/s",
+        qualifiers = qualifiers,
+    )
+end
+
+_compressor_axis(n, subset = "") =
+    IS.ComponentAxis([IS.ComponentAxisColumn("Compressor")], n, subset)
+
+_rule_time_axis() = IS.TimeAxis(Dates.DateTime(2024, 1, 1), Dates.Hour(1), 3)
+
+@testset "outputs: same entry type and qualifiers on one axis is rejected" begin
+    axis = _compressor_axis(3)
+    doc = _rule_doc(
+        IS.OutputAxis[axis],
+        [_rule_dataset("A__T__1", "A", axis), _rule_dataset("A__T__2", "A", axis)],
+    )
+    @test_throws ArgumentError IS.validate_document(doc)
+    @test_throws r"model model: datasets A__T__1 and A__T__2 of entry type A .*\(Compressor\), so they share every row" IS.validate_document(
+        doc)
+    # a time axis is part of the signature only, so the rows are still the same
+    time = _rule_time_axis()
+    doc = _rule_doc(
+        IS.OutputAxis[time, axis],
+        [
+            _rule_dataset("A__T__1", "A", time, axis),
+            _rule_dataset("A__T__2", "A", time, axis),
+        ],
+    )
+    @test_throws r"datasets A__T__1 and A__T__2 .*share every row" IS.validate_document(doc)
+    # another entry type, or another column type, gives another dataset
+    pipes = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 3)
+    doc = _rule_doc(
+        IS.OutputAxis[axis, pipes],
+        [
+            _rule_dataset("A__T__1", "A", axis),
+            _rule_dataset("B__T", "B", axis),
+            _rule_dataset("A__Pipe", "A", pipes),
+        ],
+    )
+    @test IS.validate_document(doc) === nothing
+end
+
+@testset "outputs: qualifiers separate datasets on one axis" begin
+    axis = _compressor_axis(3)
+    lower = _rule_dataset("A__T__lb", "A", axis; qualifiers = Dict("bound" => "lower"))
+    upper = _rule_dataset("A__T__ub", "A", axis; qualifiers = Dict("bound" => "upper"))
+    @test IS.validate_document(_rule_doc(IS.OutputAxis[axis], [lower, upper])) === nothing
+    again = _rule_dataset("A__T__ub2", "A", axis; qualifiers = Dict("bound" => "upper"))
+    @test_throws r"datasets A__T__ub and A__T__ub2 of entry type A" IS.validate_document(
+        _rule_doc(IS.OutputAxis[axis], [lower, upper, again]))
+end
+
+@testset "outputs: datasets with no entity axis must differ" begin
+    time = _rule_time_axis()
+    port = IS.LabelAxis("port", ["in", "out"])
+    axes = IS.OutputAxis[time, port]
+    a = _rule_dataset("Converged__1", "Converged", time)
+    b = _rule_dataset("Converged__2", "Converged", time)
+    @test_throws ArgumentError IS.validate_document(_rule_doc(axes, [a, b]))
+    @test_throws r"model model: datasets Converged__1 and Converged__2 of entry type Converged .*no component or aggregate axis" IS.validate_document(
+        _rule_doc(axes, [a, b]))
+    # a label axis does not tell rows apart
+    c = _rule_dataset("Converged__port_1", "Converged", time, port)
+    d = _rule_dataset("Converged__port_2", "Converged", time, port)
+    @test_throws r"Converged__port_1 and Converged__port_2 .*no component or aggregate axis" IS.validate_document(
+        _rule_doc(axes, [c, d]))
+    # another signature, other qualifiers, or another entry type does
+    @test IS.validate_document(_rule_doc(axes, [a, c])) === nothing
+    q = _rule_dataset(
+        "Converged__q",
+        "Converged",
+        time;
+        qualifiers = Dict("power" => "active"),
+    )
+    @test IS.validate_document(_rule_doc(axes, [a, q])) === nothing
+    @test IS.validate_document(
+        _rule_doc(axes, [a, _rule_dataset("Iterations", "Iterations", time)]),
+    ) === nothing
+end
+
+@testset "outputs: component column types of a dataset" begin
+    plan = outputs_model(_sim_meta(), "Plan")
+    d = IS.get_dataset(plan, "CompressorReserveVariable__CompressorReserve__Reserve_Up")
+    @test IS.get_axis_names(d) == ["execution", "CompressorReserve__Compressor", "horizon"]
+    @test IS.component_column_types(plan, d) == [["CompressorReserve", "Compressor"]]
+    @test IS.axis_signature(plan, d) ==
+          ["execution", "component:CompressorReserve,Compressor", "horizon"]
+    # one entry per component axis in axis order; the signature drops the subsets
+    time = _rule_time_axis()
+    compressors = _compressor_axis(3, "a")
+    port = IS.LabelAxis("port", ["in", "out"])
+    groups = IS.AggregateAxis("pipe_groups", 2, "x")
+    reserves = IS.ComponentAxis(
+        [IS.ComponentAxisColumn("CompressorReserve"), IS.ComponentAxisColumn("Compressor")],
+        4,
+    )
+    all_kinds = _rule_dataset("All", "All", time, compressors, port, groups, reserves)
+    doc = _rule_doc(IS.OutputAxis[time, compressors, port, groups, reserves], [all_kinds])
+    model = only(IS.get_models(doc))
+    @test IS.component_column_types(model, all_kinds) ==
+          [["Compressor"], ["CompressorReserve", "Compressor"]]
+    @test IS.axis_signature(model, all_kinds) == [
+        "time",
+        "component:Compressor",
+        "label:port",
+        "aggregate:pipe_groups",
+        "component:CompressorReserve,Compressor",
+    ]
+    @test IS.component_column_types(model, _rule_dataset("Flag", "Flag", time)) ==
+          Vector{String}[]
+end

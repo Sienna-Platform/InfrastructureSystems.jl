@@ -90,23 +90,12 @@ function _check_member(
 end
 
 function _validate_axis(
-    ::HDF5.File,
-    ::AbstractString,
-    ::AbstractString,
-    ::OutputAxis,
-    ::SystemData,
-)
-    return
-end
-
-function _validate_axis(
-    f::HDF5.File,
     model_name::AbstractString,
     name::AbstractString,
     axis::ComponentAxis,
+    axis_data::AxisData,
     data::SystemData,
 )
-    axis_data = _read_axis_data(f, model_name, name, axis)
     _check_axis_data(model_name, name, axis, axis_data)
     for j in eachindex(axis.columns)
         _check_column(
@@ -117,13 +106,12 @@ function _validate_axis(
 end
 
 function _validate_axis(
-    f::HDF5.File,
     model_name::AbstractString,
     name::AbstractString,
     axis::AggregateAxis,
+    axis_data::AggregateAxisData,
     data::SystemData,
 )
-    axis_data = _read_axis_data(f, model_name, name, axis)
     _check_axis_data(model_name, name, axis, axis_data)
     for (row, label) in enumerate(axis_data.labels)
         where_ = "model $model_name axis $name row $row ($label)"
@@ -144,8 +132,8 @@ every row, the id must resolve to a component or supplemental attribute of `data
 `component_type`, and its label (see `output_label`) must equal the stored label. Throw
 `ArgumentError` on the first mismatch, missing id, or attribute type without a label rule. The
 error names the model, the axis, the column index and type or the row and label, the id, and
-the type found. Return
-`nothing`.
+the type found. Then apply the row check of the same-entry-type rule to the stored rows, as
+[`open_outputs_writer`](@ref) does. Return `nothing`.
 """
 function validate_components(
     reader::OutputsReader,
@@ -153,10 +141,15 @@ function validate_components(
     data::SystemData,
 )
     model = _find_model(reader.document, model_name)
+    axis_data = Dict{String, AbstractAxisData}()
     HDF5.h5open(_h5_path(reader), "r") do f
-        for axis in sort!(copy(model.axes); by = axis_name)
-            _validate_axis(f, model_name, axis_name(axis), axis, data)
+        for axis in sort!(filter(_is_entity_axis, model.axes); by = axis_name)
+            name = axis_name(axis)
+            stored = _read_axis_data(f, model_name, name, axis)
+            _validate_axis(model_name, name, axis, stored, data)
+            axis_data[name] = stored
         end
     end
+    _check_shared_rows(model, axis_data)
     return nothing
 end

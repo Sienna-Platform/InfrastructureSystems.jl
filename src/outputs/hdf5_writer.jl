@@ -295,6 +295,170 @@ end
 # The schema's rule for a component type name.
 const _TYPE_NAME_PATTERN = r"^[A-Z][A-Za-z0-9]*$"
 
+# The rows of a component or aggregate axis as id vectors, in axis order: the ids of a
+# component row, the sorted member ids of an aggregate row.
+struct _RowKeys
+    rows::Vector{Vector{Int64}}
+    first_row::Dict{Vector{Int64}, Int}
+end
+
+function _RowKeys(rows::Vector{Vector{Int64}})
+    first_row = Dict{Vector{Int64}, Int}()
+    for (row, key) in enumerate(rows)
+        if !haskey(first_row, key)
+            first_row[key] = row
+        end
+    end
+    return _RowKeys(rows, first_row)
+end
+
+_RowKeys(data::AxisData) =
+    _RowKeys(Vector{Int64}[data.ids[:, i] for i in axes(data.ids, 2)])
+
+function _RowKeys(data::AggregateAxisData)
+    return _RowKeys(
+        Vector{Int64}[
+            sort!(collect(get_member_ids(data, i))) for i in eachindex(data.labels)
+        ],
+    )
+end
+
+function _row_keys!(
+    cache::Dict{String, _RowKeys},
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+    name::String,
+)
+    return get!(cache, name) do
+        _RowKeys(axis_data[name])
+    end
+end
+
+# Look up the rows of the shorter axis in the longer one.
+function _shares_row(a::_RowKeys, b::_RowKeys)
+    if length(a.rows) > length(b.rows)
+        return _shares_row(b, a)
+    end
+    return any(in(keys(b.first_row)), a.rows)
+end
+
+function _shared_row_text(
+    name_a::String,
+    a::AxisData,
+    row_a::Int,
+    name_b::String,
+    ::AxisData,
+    row_b::Int,
+)
+    return "axis $name_a row $row_a and axis $name_b row $row_b: ids $(a.ids[:, row_a]), labels $(a.labels[:, row_a])"
+end
+
+function _shared_row_text(
+    name_a::String,
+    a::AggregateAxisData,
+    row_a::Int,
+    name_b::String,
+    b::AggregateAxisData,
+    row_b::Int,
+)
+    members = sort!(collect(get_member_ids(a, row_a)))
+    return "axis $name_a row $row_a ($(a.labels[row_a])) and axis $name_b row $row_b ($(b.labels[row_b])): member ids $members"
+end
+
+# `names_a` and `names_b` are the component and aggregate axes of two datasets that share a
+# row at every position. Name the first shared row of each position.
+function _shared_rows_error(
+    model::OutputsModel,
+    dataset_a::OutputDataset,
+    dataset_b::OutputDataset,
+    names_a::Vector{String},
+    names_b::Vector{String},
+    cache::Dict{String, _RowKeys},
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+)
+    texts = String[]
+    for (name_a, name_b) in zip(names_a, names_b)
+        a = cache[name_a]
+        b = cache[name_b]
+        row_a = findfirst(in(keys(b.first_row)), a.rows)::Int
+        row_b = b.first_row[a.rows[row_a]]
+        push!(
+            texts,
+            _shared_row_text(
+                name_a, axis_data[name_a], row_a, name_b, axis_data[name_b], row_b,
+            ),
+        )
+    end
+    prefix = _same_entry_type_prefix(model, dataset_a, dataset_b)
+    return ArgumentError("$prefix and share a row: $(join(texts, "; "))")
+end
+
+# The pairs `(x, y)`, `x < y`, of the datasets of one group whose axes share a row at the
+# first component or aggregate position, in increasing order. Collecting the datasets that
+# hold each row costs one pass over the rows instead of one pass per pair of datasets.
+function _first_position_pairs(
+    names::Vector{Vector{String}},
+    cache::Dict{String, _RowKeys},
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+)
+    first_holder = Dict{Vector{Int64}, Int}()
+    # Only the rows that two or more datasets hold get a vector of holders.
+    holders = Dict{Vector{Int64}, Vector{Int}}()
+    for x in eachindex(names)
+        for key in keys(_row_keys!(cache, axis_data, first(names[x])).first_row)
+            if haskey(first_holder, key)
+                push!(get!(() -> [first_holder[key]], holders, key), x)
+            else
+                first_holder[key] = x
+            end
+        end
+    end
+    pairs = Set{Tuple{Int, Int}}()
+    for xs in values(holders), i in eachindex(xs), j in (i + 1):lastindex(xs)
+        push!(pairs, (xs[i], xs[j]))
+    end
+    return sort!(collect(pairs))
+end
+
+# The same-entry-type rule with axis data: two datasets of one group fail when their axes
+# share a row at every component or aggregate position. `axis_data` maps each component and
+# aggregate axis name of `model` to its data. Each axis builds its row keys once, for every
+# dataset that uses it.
+function _check_shared_rows(
+    model::OutputsModel,
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+)
+    by_name = _axes_by_name(model)
+    cache = Dict{String, _RowKeys}()
+    for group in _same_entry_type_groups(model, by_name)
+        names = [
+            String[
+                axis_name(axis) for axis in _entity_axes(by_name, model, model.datasets[i])
+            ]
+            for i in group
+        ]
+        # `validate_document` rejects a group with no component or aggregate position.
+        @assert_op length(first(names)) > 0
+        for (x, y) in _first_position_pairs(names, cache, axis_data)
+            shared = all(
+                p -> _shares_row(
+                    _row_keys!(cache, axis_data, names[x][p]),
+                    _row_keys!(cache, axis_data, names[y][p]),
+                ),
+                2:lastindex(names[x]),
+            )
+            if shared
+                throw(
+                    _shared_rows_error(
+                        model, model.datasets[group[x]], model.datasets[group[y]],
+                        names[x], names[y], cache, axis_data,
+                    ),
+                )
+            end
+        end
+    end
+    return
+end
+
 _write_axis!(::HDF5.Group, ::HorizonAxis, _, _) = nothing
 
 function _write_axis!(g::HDF5.Group, axis::LabelAxis, _, _)
@@ -414,7 +578,11 @@ Validate `doc`, call `check` on its JSON form, create `dir`, write `outputs.json
 `(model_name, axis_name)`. It has one entry for each axis where `takes_axis_data` is `true`
 and no other entry. The writer stores the timestamps of a time or execution axis from the
 axis itself. Throw `ArgumentError` when `dir` already holds `outputs.json` or
-`outputs.h5`. The writer does not copy `doc`. Do not change `doc` until `finalize!`:
+`outputs.h5`, or when two datasets with the same entry type, qualifiers, and
+[`axis_signature`](@ref) share a row: their axes share a row at every component or aggregate
+position. A component row is its tuple of ids, an aggregate row the set of its member ids.
+The error names both datasets, the axes, and the ids and labels of the first shared row.
+The writer does not copy `doc`. Do not change `doc` until `finalize!`:
 `finalize!` with `SUCCESSFULLY_FINALIZED` throws `ArgumentError` when `doc` changed.
 
 `check` is a function that takes the JSON form of `doc` (a `Dict{String, Any}`). IS calls it
@@ -430,6 +598,13 @@ function open_outputs_writer(
     validate_document(doc)
     check(_document_json(doc))
     _check_axis_set(doc, axis_data)
+    for model in doc.models
+        model_axis_data = Dict{String, AbstractAxisData}(
+            name => data for ((model_name, name), data) in axis_data if
+            model_name == model.name
+        )
+        _check_shared_rows(model, model_axis_data)
+    end
     for name in _ARTIFACT_FILE_NAMES
         path = joinpath(dir, name)
         if ispath(path)
