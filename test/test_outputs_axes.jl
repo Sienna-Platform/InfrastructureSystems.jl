@@ -153,7 +153,7 @@ end
         path = outputs_fixture_with("simulation") do raw
             raw["models"][1]["axes"][2]["kind"] = "time"
         end
-        expect_schema_invalid(path, r"/axes/1: oneOf")
+        expect_schema_invalid(path, r"/axes/1/horizon_count: schema")
     end
 
     m = IS.read_outputs_document(outputs_fixture("single"))

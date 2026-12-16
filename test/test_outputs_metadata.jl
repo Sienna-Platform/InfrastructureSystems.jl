@@ -50,7 +50,7 @@ end
     path = outputs_fixture_with("single") do raw
         raw["models"][1]["axes"][2]["kind"] = "bogus"
     end
-    expect_schema_invalid(path, r"/axes/1: oneOf")
+    expect_schema_invalid(path, r"/axes/1/kind: enum")
     path = outputs_fixture_with(raw -> (raw["extra"] = 1), "single")
     expect_schema_invalid(path, r"/extra: schema")
 end

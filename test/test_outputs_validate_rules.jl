@@ -155,18 +155,18 @@ end
             raw -> (_raw_axis(raw, "execution")["interval"] = bad),
             "simulation",
         )
-        expect_schema_invalid(path, r"/axes/\d: oneOf")
+        expect_schema_invalid(path, r"/axes/\d/interval: pattern")
     end
     path = outputs_fixture_with(
         raw -> (_raw_axis(raw, "horizon")["resolution"] = "1h"),
         "simulation",
     )
-    expect_schema_invalid(path, r"/axes/\d: oneOf")
+    expect_schema_invalid(path, r"/axes/\d/resolution: pattern")
     path = outputs_fixture_with(
         raw -> (_raw_model_axis(raw, "Emulate", "time")["resolution"] = "5min"),
         "simulation",
     )
-    expect_schema_invalid(path, r"/axes/\d: oneOf")
+    expect_schema_invalid(path, r"/axes/\d/resolution: pattern")
     for n in (0, -2)
         expect_schema_invalid(
             set_axis!(
@@ -406,7 +406,7 @@ end
         path = outputs_fixture_with("simulation") do raw
             _raw_axis(raw, "execution")["initial_timestamp"] = "2024-01-01T00:00:00$suffix"
         end
-        expect_schema_invalid(path, r"/axes/0: oneOf")
+        expect_schema_invalid(path, r"/axes/0/initial_timestamp: pattern")
     end
     path = outputs_fixture_with("simulation") do raw
         raw["simulation"]["initial_time"] = "2024-01-01T00:00:00Z"
@@ -440,20 +440,20 @@ end
 
 @testset "validate_document: the schema rejects each duration that IS rejects" begin
     # An IS value holds a duration, so each spelling goes into the raw JSON. The schema
-    # reports a bad axis duration at the axis `oneOf`.
+    # reports a bad axis duration at its field.
     fields = (
         (
-            "/axes/\\d: oneOf",
+            "/axes/\\d/interval: pattern",
             "P000000001D",
             (raw, v) -> (_raw_axis(raw, "execution")["interval"] = v),
         ),
         (
-            "/axes/\\d: oneOf",
+            "/axes/\\d/resolution: pattern",
             "PT000000001H",
             (raw, v) -> (_raw_axis(raw, "horizon")["resolution"] = v),
         ),
         (
-            "/axes/\\d: oneOf", "PT000000005M",
+            "/axes/\\d/resolution: pattern", "PT000000005M",
             (raw, v) -> (_raw_model_axis(raw, "Emulate", "time")["resolution"] = v),
         ),
         (
@@ -772,11 +772,10 @@ end
         end
         expect_schema_invalid(path, Regex(field))
     end
-    # The schema reports a bad axis at the axis `oneOf`, without the field name.
     path = outputs_fixture_with("single") do raw
         _raw_axis(raw, "component")["columns"][1]["has_ids"] = true
     end
-    expect_schema_invalid(path, r"/axes/\d: oneOf")
+    expect_schema_invalid(path, r"/axes/\d/columns/0/has_ids: schema")
 end
 
 @testset "validate_document: attachment rules" begin
