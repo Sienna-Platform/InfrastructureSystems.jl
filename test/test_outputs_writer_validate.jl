@@ -609,3 +609,103 @@ end
         IS.AggregateAxisData(["h1", "h2"], [Int64[11], Int64[12, 13]], [pipes(1), pipes(2)])
     @test IS.validate_components(_rule_reader(doc, groups), "model", data) === nothing
 end
+
+@testset "outputs: rows shared at the last entity position only are accepted" begin
+    data = IS.SystemData()
+    for name in ("c1", "c2", "c3", "c4")
+        IS.add_component!(data, Compressor(name))
+    end
+    IS.add_component!(data, Pipe("p1"))
+    a = _compressor_axis(2, "a")
+    b = _compressor_axis(2, "b")
+    x = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 1, "x")
+    y = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 1, "y")
+    doc = _rule_doc(
+        IS.OutputAxis[a, b, x, y],
+        [_rule_dataset("A__a_x", "A", a, x), _rule_dataset("A__b_y", "A", b, y)],
+    )
+    axis_data = Dict{Tuple{String, String}, IS.AbstractAxisData}(
+        ("model", "Compressor__a") => _named_axis_data(Compressor, data, ["c1", "c2"]),
+        ("model", "Compressor__b") => _named_axis_data(Compressor, data, ["c3", "c4"]),
+        ("model", "Pipe__x") => _named_axis_data(Pipe, data, ["p1"]),
+        ("model", "Pipe__y") => _named_axis_data(Pipe, data, ["p1"]),
+    )
+    @test IS.validate_components(_rule_reader(doc, axis_data), "model", data) === nothing
+end
+
+@testset "outputs: an aggregate row names each member once" begin
+    @test_throws r"row 2 \(label b\) repeats member id 3" IS.AggregateAxisData(
+        ["a", "b"], [[1, 2], [3, 4, 3]], [["Pipe", "Pipe"], ["Pipe", "Pipe", "Pipe"]])
+    @test_throws r"row 1 \(label a\) repeats member id 1" IS.AggregateAxisData(
+        ["a"], Int64[1, 1], Int64[0, 2], ["Pipe", "Pipe"])
+    # two rows may hold the same member
+    shared = IS.AggregateAxisData(["a", "b"], [[1, 2], [2]], [["Pipe", "Pipe"], ["Pipe"]])
+    @test shared.member_offsets == [0, 2, 3]
+end
+
+@testset "outputs: the writer rejects an axis that holds one row twice" begin
+    # pipes take ids 1 to 3, the compressor takes id 4
+    columns = [IS.ComponentAxisColumn("Pipe"), IS.ComponentAxisColumn("Compressor")]
+    axis = IS.ComponentAxis(columns, 3)
+    repeated = IS.AxisData(Int64[1 2 1; 4 4 4], ["p1" "p2" "p1"; "c1" "c1" "c1"])
+    doc, kwargs = _one_model_writer_args(axis, repeated)
+    dir = mktempdir()
+    @test_throws r"model model: axis \"Pipe__Compressor\" rows 1 and 3 have the same ids \[1, 4\], labels \[\"p1\", \"c1\"\] and \[\"p1\", \"c1\"\]" IS.write_outputs(
+        dir, doc; kwargs...)
+    @test !isfile(joinpath(dir, "outputs.json"))
+    # an aggregate row is the set of its members
+    groups = IS.AggregateAxisData(
+        ["g1", "g2", "g3"],
+        [[1, 4], [2], [4, 1]],
+        [["Pipe", "Compressor"], ["Pipe"], ["Compressor", "Pipe"]],
+    )
+    doc, kwargs = _one_model_writer_args(IS.AggregateAxis("pipe_groups", 3), groups)
+    @test_throws r"model model: axis \"pipe_groups\" rows 1 \(g1\) and 3 \(g3\) have the same member ids \[1, 4\]" IS.write_outputs(
+        mktempdir(), doc; kwargs...)
+end
+
+# Replace HDF5 datasets of the axis `name` in the artifact of `reader`, whose model is `model`.
+function _rewrite_axis!(reader, name; datasets...)
+    HDF5.h5open(joinpath(IS.get_directory(reader), "outputs.h5"), "r+") do f
+        g = f["/model/axes/$name"]
+        for (key, value) in datasets
+            HDF5.delete_object(g, string(key))
+            g[string(key)] = value
+        end
+    end
+    return
+end
+
+@testset "outputs: validate_components rejects a stored axis that holds one row twice" begin
+    data = _aggregate_system()
+    reader = _aggregate_reader(
+        IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 3),
+        _named_axis_data(Pipe, data, ["p1", "p2", "p3"]),
+    )
+    @test IS.validate_components(reader, "model", data) === nothing
+    _rewrite_axis!(reader, "Pipe"; ids = Int64[1 2 1], labels = ["p1" "p2" "p1"])
+    @test_throws r"model model: axis \"Pipe\" rows 1 and 3 have the same ids \[1\]" IS.validate_components(
+        reader, "model", data)
+
+    reader = _aggregate_reader(IS.AggregateAxis("pipe_groups", 2), _aggregate_data(data))
+    @test IS.validate_components(reader, "model", data) === nothing
+    _rewrite_axis!(
+        reader,
+        "pipe_groups";
+        member_ids = Int64[1, 4, 4, 1],
+        member_offsets = Int64[0, 2, 4],
+        member_types = ["Pipe", "Compressor", "Compressor", "Pipe"],
+    )
+    @test_throws r"model model: axis \"pipe_groups\" rows 1 \(p1_c1_twin\) and 2 \(p2\) have the same member ids \[1, 4\]" IS.validate_components(
+        reader, "model", data)
+    # a stored row that names one member twice
+    _rewrite_axis!(
+        reader,
+        "pipe_groups";
+        member_ids = Int64[1, 1, 2],
+        member_offsets = Int64[0, 2, 3],
+        member_types = ["Pipe", "Pipe", "Pipe"],
+    )
+    @test_throws r"model model: axis pipe_groups: row 1 \(label p1_c1_twin\) repeats member id 1" IS.validate_components(
+        reader, "model", data)
+end

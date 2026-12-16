@@ -138,6 +138,29 @@ read_values, axis_names =
 `test/test_outputs_example.jl` runs this code.
 A producer that has its own key types (for example InfrastructureOptimizationModels) maps each key type to these plain values.
 
+## Datasets of the same entry type
+
+Two datasets of one model with the same entry type, the same qualifiers, and the same axis signature must not share a row.
+[`InfrastructureSystems.axis_signature`](@ref) returns the axis signature of a dataset: the kind of each axis, the column types of each component axis, and the name of each label or aggregate axis.
+The signature leaves out the subset, so two component axes with the same column types have the same signature.
+[`InfrastructureSystems.component_column_types`](@ref) returns the column types of each component axis of a dataset.
+
+A component row is its tuple of ids, and an aggregate row is the set of its member ids.
+Two datasets share a row when their axes share a row at every component and aggregate position.
+`IS.validate_document` has no axis data.
+It rejects two such datasets when they have no component or aggregate axis, or when they use the same axes at every component and aggregate position and none of those axes has length 0.
+`IS.open_outputs_writer` and `IS.validate_components` compare the rows.
+They also reject an axis that holds one row twice and an aggregate row that names one member twice.
+
+`IS.dataset_descriptor` takes `qualifiers` and `annotations`.
+Put each fact about a dataset in one place:
+
+  - Put an entity in a component axis column, never in a qualifier.
+    Two datasets of one entry type about different entities, such as one variable on two sets of pipes, use two axes with different subsets and do not share a row.
+  - Put a constant that tells apart datasets on the same rows in `qualifiers`, such as `bound` = `lower` and `bound` = `upper`.
+  - Put a fact that only the readers of one convention use in `annotations`.
+    A reader that ignores the annotations still reads every value correctly.
+
 ## Aggregate axes
 
 An `IS.AggregateAxis(name, length)` has one row for each set of entities that has no id of its own, such as a group of parallel pipes.

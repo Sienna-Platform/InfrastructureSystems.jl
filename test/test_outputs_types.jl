@@ -92,6 +92,22 @@ end
     expected = "system-00000000-0000-0000-0000-000000000001"
     @test IS.system_bundle_dirname(Base.UUID(UInt128(1))) == expected
     @test IS.system_bundle_dirname("00000000-0000-0000-0000-000000000001") == expected
-    @test_throws ArgumentError IS.resolve_ids_and_names(1, Int, ["a"])
-    @test_throws "system type Int64" IS.resolve_ids_and_names(1, Int, ["a"])
+end
+
+@testset "outputs: resolve_ids_and_names names an entity type without a method" begin
+    labels = ["l$i" for i in 1:12]
+    err = try
+        IS.resolve_ids_and_names(:sys, Float64, labels)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("entity type Float64 has no id resolution", err.msg)
+    @test occursin("system of type Symbol", err.msg)
+    @test occursin("\"l1\", \"l2\"", err.msg)
+    @test occursin("\"l10\"", err.msg)
+    @test !occursin("\"l11\"", err.msg)
+    @test occursin("and 2 more", err.msg)
+    @test_throws r"labels: none$" IS.resolve_ids_and_names(:sys, Float64, String[])
 end

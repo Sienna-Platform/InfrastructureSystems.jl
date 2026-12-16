@@ -326,17 +326,32 @@ function validate_document(doc::OutputsDocument)
     return
 end
 
+const _MAX_LISTED_LABELS = 10
+
+function _label_list(labels::Vector{String})
+    if isempty(labels)
+        return "none"
+    end
+    shown = join(repr.(first(labels, _MAX_LISTED_LABELS)), ", ")
+    if length(labels) > _MAX_LISTED_LABELS
+        return "$shown, and $(length(labels) - _MAX_LISTED_LABELS) more"
+    end
+    return shown
+end
+
 """
 Resolve `labels` to the ids and names of components of type `U` in `sys`. Return `(ids,
 names)`: `ids` is a `Vector{Int}` with one id per label, never an empty vector for a
 non-empty `labels`. `names` is a `Vector{String}`. A label that matches no component of type
 `U` is an error: the domain method must throw and name the label. A type whose rows are not
-entities has no method. A domain package adds methods for its system type.
+entities has no method. A domain package adds methods for its system type and the entity
+types it resolves. Without a method for `U`, throw an `ArgumentError` that names `U`, the
+system type, and the first labels.
 """
 function resolve_ids_and_names(sys, ::Type{U}, labels::Vector{String}) where {U}
     throw(
         ArgumentError(
-            "resolve_ids_and_names is not implemented for system type $(typeof(sys)).",
+            "entity type $U has no id resolution in a system of type $(typeof(sys)): no resolve_ids_and_names method takes $U; labels: $(_label_list(labels))",
         ),
     )
 end

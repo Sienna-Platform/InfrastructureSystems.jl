@@ -54,7 +54,8 @@ get_timestamps(data::AxisData) = data.timestamps
 Per-axis data of an aggregate axis: one label per row and the members of each row. Row `k`
 has the members `member_ids[member_offsets[k] + 1:member_offsets[k + 1]]`, with the entity
 type names in `member_types` at the same positions. `member_offsets` has one more entry than
-`labels`, starts at 0, and increases strictly, because every row has a member.
+`labels`, starts at 0, and increases strictly, because every row has a member. A row names
+each member id once; two rows may share a member.
 """
 struct AggregateAxisData <: AbstractAxisData
     labels::Vector{String}
@@ -99,6 +100,20 @@ struct AggregateAxisData <: AbstractAxisData
                     "the last member offset is $(last(member_offsets)) with $(length(member_ids)) member ids and $(length(member_types)) member types; all three must be equal",
                 ),
             )
+        end
+        seen = Set{Int64}()
+        for k in 1:n
+            empty!(seen)
+            for id in view(member_ids, (member_offsets[k] + 1):member_offsets[k + 1])
+                if id in seen
+                    throw(
+                        ArgumentError(
+                            "row $k (label $(labels[k])) repeats member id $id",
+                        ),
+                    )
+                end
+                push!(seen, id)
+            end
         end
         return new(labels, member_ids, member_offsets, member_types)
     end
@@ -264,6 +279,8 @@ function _check_axis_data(
             )
         end
     end
+    # Building the row keys rejects a row that the axis holds twice.
+    _RowKeys(model_name, name, data)
     return
 end
 
@@ -289,6 +306,8 @@ function _check_axis_data(
             ),
         )
     end
+    # Building the row keys rejects a row that the axis holds twice.
+    _RowKeys(model_name, name, data)
     return
 end
 
@@ -296,40 +315,55 @@ end
 const _TYPE_NAME_PATTERN = r"^[A-Z][A-Za-z0-9]*$"
 
 # The rows of a component or aggregate axis as id vectors, in axis order: the ids of a
-# component row, the sorted member ids of an aggregate row.
+# component row, the sorted member ids of an aggregate row. `row_of` maps each row to its
+# position, because the rows of an axis are distinct.
 struct _RowKeys
     rows::Vector{Vector{Int64}}
-    first_row::Dict{Vector{Int64}, Int}
+    row_of::Dict{Vector{Int64}, Int}
 end
 
-function _RowKeys(rows::Vector{Vector{Int64}})
-    first_row = Dict{Vector{Int64}, Int}()
+function _RowKeys(model_name::AbstractString, name::AbstractString, data::AbstractAxisData)
+    rows = _row_ids(data)
+    row_of = Dict{Vector{Int64}, Int}()
+    sizehint!(row_of, length(rows))
     for (row, key) in enumerate(rows)
-        if !haskey(first_row, key)
-            first_row[key] = row
+        if haskey(row_of, key)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis \"$name\" $(_repeated_row_text(data, row_of[key], row))",
+                ),
+            )
         end
+        row_of[key] = row
     end
-    return _RowKeys(rows, first_row)
+    return _RowKeys(rows, row_of)
 end
 
-_RowKeys(data::AxisData) =
-    _RowKeys(Vector{Int64}[data.ids[:, i] for i in axes(data.ids, 2)])
+_row_ids(data::AxisData) = Vector{Int64}[data.ids[:, i] for i in axes(data.ids, 2)]
 
-function _RowKeys(data::AggregateAxisData)
-    return _RowKeys(
-        Vector{Int64}[
-            sort!(collect(get_member_ids(data, i))) for i in eachindex(data.labels)
-        ],
-    )
+function _row_ids(data::AggregateAxisData)
+    return Vector{Int64}[
+        sort!(collect(get_member_ids(data, i))) for i in eachindex(data.labels)
+    ]
+end
+
+function _repeated_row_text(data::AxisData, a::Int, b::Int)
+    return "rows $a and $b have the same ids $(data.ids[:, a]), labels $(data.labels[:, a]) and $(data.labels[:, b])"
+end
+
+function _repeated_row_text(data::AggregateAxisData, a::Int, b::Int)
+    members = sort!(collect(get_member_ids(data, a)))
+    return "rows $a ($(data.labels[a])) and $b ($(data.labels[b])) have the same member ids $members"
 end
 
 function _row_keys!(
     cache::Dict{String, _RowKeys},
+    model_name::String,
     axis_data::AbstractDict{String, <:AbstractAxisData},
     name::String,
 )
     return get!(cache, name) do
-        _RowKeys(axis_data[name])
+        _RowKeys(model_name, name, axis_data[name])
     end
 end
 
@@ -338,7 +372,7 @@ function _shares_row(a::_RowKeys, b::_RowKeys)
     if length(a.rows) > length(b.rows)
         return _shares_row(b, a)
     end
-    return any(in(keys(b.first_row)), a.rows)
+    return any(in(keys(b.row_of)), a.rows)
 end
 
 function _shared_row_text(
@@ -379,8 +413,8 @@ function _shared_rows_error(
     for (name_a, name_b) in zip(names_a, names_b)
         a = cache[name_a]
         b = cache[name_b]
-        row_a = findfirst(in(keys(b.first_row)), a.rows)::Int
-        row_b = b.first_row[a.rows[row_a]]
+        row_a = findfirst(in(keys(b.row_of)), a.rows)::Int
+        row_b = b.row_of[a.rows[row_a]]
         push!(
             texts,
             _shared_row_text(
@@ -398,13 +432,14 @@ end
 function _first_position_pairs(
     names::Vector{Vector{String}},
     cache::Dict{String, _RowKeys},
+    model_name::String,
     axis_data::AbstractDict{String, <:AbstractAxisData},
 )
     first_holder = Dict{Vector{Int64}, Int}()
     # Only the rows that two or more datasets hold get a vector of holders.
     holders = Dict{Vector{Int64}, Vector{Int}}()
     for x in eachindex(names)
-        for key in keys(_row_keys!(cache, axis_data, first(names[x])).first_row)
+        for key in _row_keys!(cache, model_name, axis_data, first(names[x])).rows
             if haskey(first_holder, key)
                 push!(get!(() -> [first_holder[key]], holders, key), x)
             else
@@ -438,11 +473,11 @@ function _check_shared_rows(
         ]
         # `validate_document` rejects a group with no component or aggregate position.
         @assert_op length(first(names)) > 0
-        for (x, y) in _first_position_pairs(names, cache, axis_data)
+        for (x, y) in _first_position_pairs(names, cache, model.name, axis_data)
             shared = all(
                 p -> _shares_row(
-                    _row_keys!(cache, axis_data, names[x][p]),
-                    _row_keys!(cache, axis_data, names[y][p]),
+                    _row_keys!(cache, model.name, axis_data, names[x][p]),
+                    _row_keys!(cache, model.name, axis_data, names[y][p]),
                 ),
                 2:lastindex(names[x]),
             )
@@ -577,11 +612,12 @@ Validate `doc`, call `check` on its JSON form, create `dir`, write `outputs.json
 `outputs.h5` with every axis, dataset, and table of `doc`. `axis_data` is keyed by
 `(model_name, axis_name)`. It has one entry for each axis where `takes_axis_data` is `true`
 and no other entry. The writer stores the timestamps of a time or execution axis from the
-axis itself. Throw `ArgumentError` when `dir` already holds `outputs.json` or
-`outputs.h5`, or when two datasets with the same entry type, qualifiers, and
-[`axis_signature`](@ref) share a row: their axes share a row at every component or aggregate
-position. A component row is its tuple of ids, an aggregate row the set of its member ids.
-The error names both datasets, the axes, and the ids and labels of the first shared row.
+axis itself. A component row is its tuple of ids, an aggregate row the set of its member
+ids. Throw `ArgumentError` when `dir` already holds `outputs.json` or `outputs.h5`, when a
+component or aggregate axis holds one row twice, or when two datasets with the same entry
+type, qualifiers, and [`axis_signature`](@ref) share a row: their axes share a row at every
+component or aggregate position. The error names the model, the axes, the rows, and their ids
+and labels; for two datasets, it names both datasets and the first shared row.
 The writer does not copy `doc`. Do not change `doc` until `finalize!`:
 `finalize!` with `SUCCESSFULLY_FINALIZED` throws `ArgumentError` when `doc` changed.
 

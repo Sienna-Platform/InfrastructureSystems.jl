@@ -124,9 +124,11 @@ function _validate_axis(
 end
 
 """
-Check the component and aggregate axes of the model `model_name` against `data`. For every
-member of every aggregate row, the id must resolve to a component or supplemental attribute of
-`data` and its type name must equal the stored member type. For every component column and
+Check the component and aggregate axes of the model `model_name` against `data`. First reject
+a stored axis that holds one row twice and an aggregate row that names one member twice, as
+[`open_outputs_writer`](@ref) does. For every member of every aggregate row, the id must
+resolve to a component or supplemental attribute of `data` and its type name must equal the
+stored member type. For every component column and
 every row, the id must resolve to a component or supplemental attribute of `data`, its type name
 (`string(nameof(typeof(entity)))`, without type parameters) must equal the column's
 `component_type`, and its label (see `output_label`) must equal the stored label. Throw
