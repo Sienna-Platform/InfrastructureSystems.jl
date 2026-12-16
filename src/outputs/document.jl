@@ -46,10 +46,10 @@ function _lookup_axis(
     return by_name[name]
 end
 
-function _find_dataset(model::OutputsModel, key::Tuple)
-    i = findfirst(dataset -> dataset_key(dataset) == key, model.datasets)
+function _find_dataset(model::OutputsModel, name::AbstractString)
+    i = findfirst(dataset -> dataset.name == name, model.datasets)
     if isnothing(i)
-        throw(ArgumentError("model $(model.name): no dataset $key"))
+        throw(ArgumentError("model $(model.name): no dataset $name"))
     end
     return model.datasets[i]
 end
@@ -63,17 +63,19 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Return the dataset of `model` with the key `(entry_type, component_type, meta)`. Throw
-`ArgumentError` when the model has no such dataset.
+Return the dataset of `model` with the name `name`. Throw `ArgumentError` when the model has
+no such dataset. See also [`has_dataset`](@ref).
 """
-function get_dataset(
-    model::OutputsModel,
-    entry_type::AbstractString,
-    component_type::AbstractString,
-    meta::AbstractString,
-)
-    return _find_dataset(model, (String(entry_type), String(component_type), String(meta)))
-end
+get_dataset(model::OutputsModel, name::AbstractString) = _find_dataset(model, name)
+
+"""
+$(TYPEDSIGNATURES)
+
+Return `true` when `model` has a dataset with the name `name`. See also
+[`get_dataset`](@ref).
+"""
+has_dataset(model::OutputsModel, name::AbstractString) =
+    any(dataset -> dataset.name == name, model.datasets)
 
 """
 $(TYPEDSIGNATURES)
@@ -98,14 +100,14 @@ end
 
 function _check_values_size(
     model_name::AbstractString,
-    key,
+    dataset_name::AbstractString,
     values::AbstractArray,
     expected::Tuple,
 )
     if size(values) != expected
         throw(
             ArgumentError(
-                "model $model_name: dataset $key values have size $(size(values)), expected $expected",
+                "model $model_name: dataset $dataset_name values have size $(size(values)), expected $expected",
             ),
         )
     end
@@ -129,29 +131,6 @@ _get_simulation(simulation::Simulation.SimulationParams, ::String) = simulation
 
 function _get_simulation(::Simulation.NoSimulation, kind::String)
     error("outputs document of kind $kind has no simulation parameters")
-end
-
-"""
-Return the dataset name `EntryType__ComponentType[__meta]`. A dataset without a component
-type is named `EntryType[__meta]`.
-"""
-function dataset_name(dataset::OutputDataset)
-    return dataset_name(dataset_key(dataset)...)
-end
-
-function dataset_name(
-    entry_type::AbstractString,
-    component_type::AbstractString,
-    meta::AbstractString,
-)
-    parts = String[entry_type]
-    if !isempty(component_type)
-        push!(parts, component_type)
-    end
-    if !isempty(meta)
-        push!(parts, meta)
-    end
-    return join(parts, "__")
 end
 
 """
@@ -226,13 +205,6 @@ function output_units(
 end
 
 """
-Return the dataset key `(entry_type, component_type, meta)` of the dataset. The component type is `""` when
-the dataset has none.
-"""
-dataset_key(dataset::OutputDataset) =
-    (dataset.entry_type, dataset.component_type, dataset.meta)
-
-"""
 Return the HDF5 group of the axis: `/<model name>/axes/<axis name>`.
 """
 axis_group(model_name::AbstractString, axis::OutputAxis) =
@@ -242,7 +214,7 @@ axis_group(model_name::AbstractString, axis::OutputAxis) =
 Return the HDF5 path of the dataset: `/<model name>/datasets/<dataset name>`.
 """
 dataset_path(model_name::AbstractString, dataset::OutputDataset) =
-    "/$model_name/datasets/$(dataset_name(dataset))"
+    "/$model_name/datasets/$(dataset.name)"
 
 """
 Return the HDF5 group of the table: `/<model name>/tables/<table name>`.

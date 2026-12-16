@@ -3,11 +3,11 @@
     time_axis = IS.TimeAxis(t0, Dates.Hour(1), 3)
     execution = IS.ExecutionAxis(t0, Dates.Day(1), 2)
     horizon = IS.HorizonAxis(Dates.Minute(5), 12)
-    one = IS.ComponentAxis([IS.ComponentAxisColumn("Compressor", true)], 4)
+    one = IS.ComponentAxis([IS.ComponentAxisColumn("Compressor")], 4)
     pair = IS.ComponentAxis(
-        [IS.ComponentAxisColumn("CompressorReserve", true),
-            IS.ComponentAxisColumn("Compressor", true)], 5)
-    subset = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe", false)], 6, "monitored")
+        [IS.ComponentAxisColumn("CompressorReserve"),
+            IS.ComponentAxisColumn("Compressor")], 5)
+    subset = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 6, "monitored")
     label = IS.LabelAxis("port", ["inlet", "outlet"])
     @test IS.axis_name.([time_axis, execution, horizon]) == ["time", "execution", "horizon"]
     @test IS.axis_name(IS.TimeAxis) == "time"
@@ -27,7 +27,7 @@ end
     time_axis = IS.TimeAxis(t0, Dates.Hour(1), 3)
     execution = IS.ExecutionAxis(t0, Dates.Day(1), 2)
     horizon = IS.HorizonAxis(Dates.Minute(5), 12)
-    component = IS.ComponentAxis([IS.ComponentAxisColumn("Junction", false)], 2)
+    component = IS.ComponentAxis([IS.ComponentAxisColumn("Junction")], 2)
     label = IS.LabelAxis("port", ["inlet"])
     axes = IS.OutputAxis[time_axis, execution, horizon, component, label]
     @test IS.axis_timestamps(time_axis) == [t0, t0 + Dates.Hour(1), t0 + Dates.Hour(2)]
@@ -44,12 +44,11 @@ end
 
 @testset "outputs types: dataset, column, and document" begin
     dataset = IS.OutputDataset(
-        "variables", "FlowVariable", "Pipe", "", ["time", "Pipe"], "f64", "NaN",
+        "pipe_flow", "FlowVariable", Dict{String, String}(),
+        Dict{String, IS.AnnotationValue}(), ["time", "Pipe"], "f64", "NaN",
         "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"],
     )
-    @test IS.dataset_key(dataset) == ("FlowVariable", "Pipe", "")
-    @test IS.dataset_name(dataset) == "FlowVariable__Pipe"
-    @test IS.dataset_path("m", dataset) == "/m/datasets/FlowVariable__Pipe"
+    @test IS.dataset_path("m", dataset) == "/m/datasets/pipe_flow"
     @test IS.get_axis_names(dataset) == ["time", "Pipe"]
     plain = IS.OutputColumn("execution", "i64")
     timed = IS.OutputColumn("solve_time", "f64", "Duration", IS.NU, "s")

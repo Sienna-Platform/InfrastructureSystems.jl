@@ -1,7 +1,7 @@
 """
 Per-axis data, in Julia order. A producer gives it for component axes only. For a component
-axis, `labels` has size `(ncols, N)` and `ids` has size `(ncols, N)`, or `(0, 0)` when the
-axis has no ids. HDF5 stores them in C order as `[N, ncols]`. `read_axis_data` returns the
+axis, `labels` and `ids` have size `(ncols, N)`. HDF5 stores them in C order as
+`[N, ncols]`. `read_axis_data` returns the
 stored `timestamps` of a time or execution axis in it.
 """
 struct AxisData
@@ -51,7 +51,7 @@ mutable struct OutputsWriter
     dir::String
     document::OutputsDocument
     file::HDF5.File
-    datasets::Dict{Tuple{String, String, String, String}, DatasetRecord}
+    datasets::Dict{Tuple{String, String}, DatasetRecord}
     tables_written::Set{Tuple{String, String}}
     attachments_written::Set{Tuple{String, String}}
     # Hash of the encoded document at open. A copy would double the manifest memory.
@@ -112,27 +112,11 @@ function _check_axis_data(
             ),
         )
     end
-    with_ids = count(column -> column.has_ids, axis.columns)
-    if with_ids == nc
-        if size(data.ids) != (nc, n)
-            throw(
-                ArgumentError(
-                    "model $model_name: axis \"$name\" ids have size $(size(data.ids)), expected $((nc, n))",
-                ),
-            )
-        end
-    elseif iszero(with_ids)
-        if !isempty(data.ids)
-            throw(
-                ArgumentError(
-                    "model $model_name: axis \"$name\" has ids but no id columns",
-                ),
-            )
-        end
-    else
+    if size(data.ids) != (nc, n)
         throw(
             ArgumentError(
-                "model $model_name: axis \"$name\" mixes columns with and without ids"),
+                "model $model_name: axis \"$name\" ids have size $(size(data.ids)), expected $((nc, n))",
+            ),
         )
     end
     return
@@ -147,9 +131,7 @@ end
 
 function _write_axis!(g::HDF5.Group, axis::ComponentAxis, axis_data, model_axis)
     data = axis_data[model_axis]
-    if all(column -> column.has_ids, axis.columns)
-        g["ids"] = data.ids
-    end
+    g["ids"] = data.ids
     g["labels"] = data.labels
     return
 end
@@ -165,7 +147,6 @@ function _create_dataset!(
     dataset::OutputDataset,
     model::OutputsModel,
 )
-    key = dataset_key(dataset)
     T = _DTYPES[dataset.dtype][1]
     dataset_axes = _dataset_axes(model, dataset)
     dims = _dataset_dims(dataset_axes)
@@ -196,7 +177,7 @@ function _create_dataset!(
         fill_value = _parse_fill(T, dataset.fill_value),
         filters,
     )
-    return (model_name, key...) =>
+    return (model_name, dataset.name) =>
         DatasetRecord(h5_dataset, T, exec_dim, expected, written)
 end
 
@@ -208,7 +189,7 @@ function _create_h5(
 )
     f = HDF5.h5open(path, "w")
     try
-        records = Dict{Tuple{String, String, String, String}, DatasetRecord}()
+        records = Dict{Tuple{String, String}, DatasetRecord}()
         for model in doc.models
             model_name = model.name
             for axis in model.axes
@@ -310,42 +291,46 @@ end
 function _record(
     w::OutputsWriter,
     model_name::AbstractString,
-    key::Tuple{String, String, String},
+    dataset_name::AbstractString,
 )
-    record_key = (String(model_name), key...)
+    record_key = (String(model_name), String(dataset_name))
     if !haskey(w.datasets, record_key)
-        throw(ArgumentError("model $model_name: no dataset $key"))
+        throw(ArgumentError("model $model_name: no dataset $dataset_name"))
     end
     return w.datasets[record_key]
 end
 
 """
-    write_execution!(w, model_name, key, values, execution_index)
+    write_execution!(w, model_name, dataset_name, values, execution_index)
 
 Write `values` (Julia order, every axis except `execution`) into slice `execution_index`
-of the dataset with the dataset key `key = (entry_type, component_type, meta)`.
+of the dataset with the name `dataset_name`.
 """
 function write_execution!(
     w::OutputsWriter,
     model_name::AbstractString,
-    key::Tuple{String, String, String},
+    dataset_name::AbstractString,
     values::AbstractArray,
     execution_index::Int,
 )
     _check_running(w)
-    record = _record(w, model_name, key)
+    record = _record(w, model_name, dataset_name)
     if iszero(record.exec_dim)
-        throw(ArgumentError("model $model_name: dataset $key has no execution axis"))
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name has no execution axis",
+            ),
+        )
     end
     count = length(record.written)
     if !(1 <= execution_index <= count)
         throw(
             ArgumentError(
-                "model $model_name: dataset $key execution_index $execution_index is outside 1:$count",
+                "model $model_name: dataset $dataset_name execution_index $execution_index is outside 1:$count",
             ),
         )
     end
-    _check_values_size(model_name, key, values, Tuple(record.expected))
+    _check_values_size(model_name, dataset_name, values, Tuple(record.expected))
     idx = Any[Colon() for _ in 1:ndims(record.h5_dataset)]
     idx[record.exec_dim] = execution_index
     record.h5_dataset[idx...] = convert(Array{record.storage_type}, values)
@@ -354,20 +339,20 @@ function write_execution!(
 end
 
 """
-    write_values!(w, model_name, key, values)
+    write_values!(w, model_name, dataset_name, values)
 
-Write the whole dataset with the dataset key `key`. The size of `values` must equal the
+Write the whole dataset with the name `dataset_name`. The size of `values` must equal the
 dataset size.
 """
 function write_values!(
     w::OutputsWriter,
     model_name::AbstractString,
-    key::Tuple{String, String, String},
+    dataset_name::AbstractString,
     values::AbstractArray,
 )
     _check_running(w)
-    record = _record(w, model_name, key)
-    _check_values_size(model_name, key, values, size(record.h5_dataset))
+    record = _record(w, model_name, dataset_name)
+    _check_values_size(model_name, dataset_name, values, size(record.h5_dataset))
     record.h5_dataset[axes(values)...] = convert(Array{record.storage_type}, values)
     fill!(record.written, true)
     return
@@ -459,8 +444,7 @@ end
 # Names of the declared datasets and tables that no write call filled completely.
 function _unwritten(w::OutputsWriter)
     missing_ = String[]
-    for ((model_name, entry_type, component_type, meta), record) in w.datasets
-        name = dataset_name(entry_type, component_type, meta)
+    for ((model_name, name), record) in w.datasets
         if iszero(record.exec_dim) && !only(record.written)
             push!(missing_, "model $model_name: dataset $name was never written")
         elseif !all(record.written)
@@ -587,9 +571,8 @@ end
     write_outputs(dir, doc; axis_data, values, tables, systems, check)
 
 One-shot writer. `axis_data` and `check` follow the rules of `open_outputs_writer`. `values`
-is keyed by `(model_name, entry_type, component_type, meta)` and
-`tables` by `(model_name, table_name)`. `systems` maps a system uuid to an object that
-implements `write_system_bundle(obj, dir)`.
+is keyed by `(model_name, dataset_name)` and `tables` by `(model_name, table_name)`.
+`systems` maps a system uuid to an object that implements `write_system_bundle(obj, dir)`.
 Throw `ArgumentError` before any write when a model of `doc` declares an attachment. Use
 `open_outputs_writer` and `write_attachment!` for such a document.
 """
@@ -597,7 +580,7 @@ function write_outputs(
     dir::AbstractString,
     doc::OutputsDocument;
     axis_data::Dict{Tuple{String, String}, AxisData},
-    values::AbstractDict,
+    values::AbstractDict{Tuple{String, String}},
     tables::AbstractDict,
     systems::AbstractDict = Dict{String, Any}(),
     check::Function = _no_document_check,
@@ -617,8 +600,8 @@ function write_outputs(
     end
     w = open_outputs_writer(dir, doc; axis_data = axis_data, check = check)
     try
-        for ((model_name, entry_type, component_type, meta), v) in values
-            write_values!(w, model_name, (entry_type, component_type, meta), v)
+        for ((model_name, dataset_name), v) in values
+            write_values!(w, model_name, dataset_name, v)
         end
         for ((model_name, table_name), cols) in tables
             write_table!(w, model_name, table_name, cols)

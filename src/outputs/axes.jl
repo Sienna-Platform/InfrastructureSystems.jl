@@ -77,8 +77,7 @@ _parse_fill(::Type{T}, v::String) where {T <: AbstractFloat} = parse(T, v)
 _parse_fill(::Type{T}, v::Real) where {T <: Real} = T(v)
 
 function _check_dataset(model_name::String, model::OutputsModel, dataset::OutputDataset)
-    key = dataset_key(dataset)
-    where_ = "model $model_name: dataset $key"
+    where_ = "model $model_name: dataset $(dataset.name)"
     for name in dataset.axes
         if !_has_axis(model, name)
             throw(
@@ -102,22 +101,6 @@ function _check_dataset(model_name::String, model::OutputsModel, dataset::Output
             throw(
                 ArgumentError(
                     "$where_ has chunk $chunk on axis \"$name\", which is more than the axis length $n",
-                ),
-            )
-        end
-    end
-    columns = [_component_columns(_find_axis(model, name)) for name in dataset.axes]
-    filter!(!isempty, columns)
-    if isempty(columns)
-        if !isempty(dataset.component_type)
-            throw(ArgumentError("$where_: component_type without a component axis"))
-        end
-    else
-        expected_type = first(first(columns)).component_type
-        if dataset.component_type != expected_type
-            throw(
-                ArgumentError(
-                    "$where_: component_type \"$(dataset.component_type)\" differs from the component axis type \"$expected_type\"",
                 ),
             )
         end
@@ -176,20 +159,13 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
         (axis_name(axis) for axis in model.axes),
     )
     _check_realized_values(model_name, model)
-    paths = Dict{String, Tuple{String, String, String}}()
     for dataset in model.datasets
-        key = dataset_key(dataset)
         _check_dataset(model_name, model, dataset)
-        path = dataset_path(model_name, dataset)
-        if haskey(paths, path)
-            throw(
-                ArgumentError(
-                    "model $model_name: datasets $(paths[path]) and $key resolve to the same path \"$path\"",
-                ),
-            )
-        end
-        paths[path] = key
     end
+    _check_unique(
+        "model $model_name: duplicate dataset name",
+        (dataset.name for dataset in model.datasets),
+    )
     _check_unique(
         "model $model_name: duplicate table name",
         (table.name for table in model.tables),
@@ -224,7 +200,7 @@ throws a `SchemaValidationError` of the OpenAPI runtime for a value that breaks 
 rule. It throws `ArgumentError` for a value that has no schema form, such as a duration that
 is not a whole number of minutes. Then apply the cross-reference rules that the schema cannot
 express, which throw an `ArgumentError` that names the model and the offending axis name or
-dataset key. Return `nothing`.
+dataset name. Return `nothing`.
 """
 function validate_document(doc::OutputsDocument)
     _encode_document(doc)

@@ -230,7 +230,7 @@ end
             _with(
                 compressor;
                 columns = [
-                    IS.ComponentAxisColumn("bad name", true),
+                    IS.ComponentAxisColumn("bad name"),
                 ],
             ),
         ),
@@ -476,7 +476,7 @@ end
     end
 end
 
-@testset "validate_document: model, axis, table, and meta names are path segments" begin
+@testset "validate_document: model, axis, table, and dataset names are path segments" begin
     for bad in ("", "a/b")
         m = _sim_meta()
         i = outputs_model_index(m, "Emulate")
@@ -490,11 +490,11 @@ end
         t = outputs_model(m, "Plan").tables[1]
         outputs_model(m, "Plan").tables[1] = _with(t; name = bad)
         expect_schema_invalid(m, r"Table\s+/(name|group): pattern")
+        m = _sim_meta()
+        d = outputs_model(m, "Plan").datasets[1]
+        outputs_model(m, "Plan").datasets[1] = _with(d; name = bad)
+        expect_schema_invalid(m, r"Dataset\s+/(name|path): pattern")
     end
-    m = _sim_meta()
-    d = outputs_model(m, "Plan").datasets[1]
-    outputs_model(m, "Plan").datasets[1] = _with(d; meta = "a/b")
-    expect_schema_invalid(m, r"/meta: not")
 end
 
 @testset "outputs document: simulation presence follows the document" begin
@@ -571,13 +571,20 @@ end
         edit_dataset(m, "model", 1; axes = [d.axes[1], "Nope", d.axes[3]]),
         r"uses axis \"Nope\" absent from the model axes",
     )
-    path = outputs_fixture_with(raw -> (_raw_ds(raw)["container"] = ""), "single")
-    expect_schema_invalid(path, r"/container: enum")
+    expect_schema_invalid(
+        edit_dataset(single(), "model", 1; qualifiers = Dict("Bound" => "upper")),
+        r"DatasetQualifiers\s+/Bound: pattern",
+    )
+    # An IS annotation value is a scalar, so an array value needs the raw JSON.
+    path = outputs_fixture_with(
+        raw -> (_raw_ds(raw)["annotations"]["rank"] = [1]),
+        "single",
+    )
+    expect_schema_invalid(path, r"/annotations/rank: not")
     expect_schema_invalid(
         edit_dataset(single(), "model", 1; units = "kg/s"),
         r"/units: const",
     )
-    expect_schema_invalid(edit_dataset(single(), "model", 1; meta = "a__b"), r"/meta: not")
     expect_schema_invalid(
         edit_dataset(single(), "model", 2; dtype = "i64", fill_value = 1.5),
         r"/fill_value: type",
@@ -646,29 +653,11 @@ end
     @test IS.validate_document(m) === nothing
 end
 
-@testset "validate_document: two datasets do not share a path" begin
-    single() = IS.read_outputs_document(outputs_fixture("single"))
-    m = single()
-    d = outputs_model(m, "model").datasets[1]
-    other = _with(
-        d;
-        component_type = "",
-        meta = "Compressor",
-        axes = ["execution", "horizon"],
-        chunks = [1, 48],
-    )
-    @test IS.dataset_key(other) != IS.dataset_key(d)
-    push!(outputs_model(m, "model").datasets, other)
-    _expect_invalid(
-        m,
-        r"model model: datasets .* resolve to the same path \"/model/datasets/FlowVariable__Compressor\"",
-    )
-    m = single()
-    push!(
-        outputs_model(m, "model").datasets,
-        _with(other; meta = "Other"),
-    )
-    @test IS.validate_document(m) === nothing
+@testset "outputs: dataset names are unique in a model" begin
+    doc = IS.read_outputs_document(outputs_fixture("single"))
+    datasets = IS.get_datasets(outputs_model(doc, "model"))
+    push!(datasets, first(datasets))
+    @test_throws r"model.*FlowVariable__Compressor" IS.validate_document(doc)
 end
 
 @testset "validate_document: realized values with extreme horizon durations" begin
@@ -767,6 +756,27 @@ end
         dataset["base_reference"] = "system"
     end
     expect_schema_invalid(path, r"base_reference")
+end
+
+@testset "outputs: an old-shape dataset does not decode" begin
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["datasets"][1]["meta"] = ""
+    end
+    expect_schema_invalid(path, r"meta")
+end
+
+@testset "outputs: the other old-shape fields do not decode" begin
+    for field in ("container", "component_type")
+        path = outputs_fixture_with("single") do raw
+            _raw_ds(raw)[field] = "Compressor"
+        end
+        expect_schema_invalid(path, Regex(field))
+    end
+    # The schema reports a bad axis at the axis `oneOf`, without the field name.
+    path = outputs_fixture_with("single") do raw
+        _raw_axis(raw, "component")["columns"][1]["has_ids"] = true
+    end
+    expect_schema_invalid(path, r"/axes/\d: oneOf")
 end
 
 @testset "validate_document: attachment rules" begin

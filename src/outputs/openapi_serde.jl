@@ -149,7 +149,6 @@ function to_openapi(axis::ComponentAxis, model_name::AbstractString)
         columns = [
             InfrastructureOutputSchemas.ComponentAxisColumnsItem(;
                 component_type = column.component_type,
-                has_ids = column.has_ids,
             ) for column in axis.columns
         ],
         length = axis.length,
@@ -166,12 +165,30 @@ function to_openapi(axis::LabelAxis, ::AbstractString)
     )
 end
 
+function _qualifiers_to_openapi(qualifiers::Dict{String, String})
+    if isempty(qualifiers)
+        return OpenAPI.Runtime.ABSENT
+    end
+    return InfrastructureOutputSchemas.DatasetQualifiers(;
+        additional_properties = qualifiers,
+    )
+end
+
+function _annotations_to_openapi(annotations::Dict{String, AnnotationValue})
+    if isempty(annotations)
+        return OpenAPI.Runtime.ABSENT
+    end
+    return InfrastructureOutputSchemas.DatasetAnnotations(;
+        additional_properties = Dict{String, Any}(annotations),
+    )
+end
+
 function to_openapi(dataset::OutputDataset, model_name::AbstractString)
     return InfrastructureOutputSchemas.Dataset(;
-        container = InfrastructureOutputSchemas.ContainerKind(dataset.container),
+        name = dataset.name,
         entry_type = dataset.entry_type,
-        component_type = _absent_if_empty(dataset.component_type),
-        meta = dataset.meta,
+        qualifiers = _qualifiers_to_openapi(dataset.qualifiers),
+        annotations = _annotations_to_openapi(dataset.annotations),
         axes = dataset.axes,
         dtype = InfrastructureOutputSchemas.DatasetDtype(dataset.dtype),
         fill_value = dataset.fill_value,
@@ -330,10 +347,7 @@ function from_openapi(
     model_name::AbstractString,
 )
     result = ComponentAxis(
-        [
-            ComponentAxisColumn(column.component_type, column.has_ids) for
-            column in axis.columns
-        ],
+        [ComponentAxisColumn(column.component_type) for column in axis.columns],
         axis.length,
         _string_or_empty(axis.subset),
     )
@@ -345,15 +359,36 @@ function from_openapi(axis::InfrastructureOutputSchemas.LabelAxis, ::AbstractStr
     return LabelAxis(axis.name, axis.labels)
 end
 
+_qualifiers_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) = Dict{String, String}()
+
+_qualifiers_from_openapi(qualifiers::InfrastructureOutputSchemas.DatasetQualifiers) =
+    Dict{String, String}(qualifiers.additional_properties)
+
+_annotations_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) =
+    Dict{String, AnnotationValue}()
+
+function _annotations_from_openapi(
+    annotations::InfrastructureOutputSchemas.DatasetAnnotations,
+)
+    return Dict{String, AnnotationValue}(
+        k => _wire_annotation(v) for (k, v) in annotations.additional_properties
+    )
+end
+
+# The schema allows only a string, a number, or a boolean. A JSON integer above Int64 reads
+# as Float64, as `_fill_value` does.
+_wire_annotation(value::AnnotationValue) = value
+_wire_annotation(value::Real) = Float64(value)
+
 function from_openapi(
     dataset::InfrastructureOutputSchemas.Dataset,
     model_name::AbstractString,
 )
     result = OutputDataset(
-        string(dataset.container),
+        dataset.name,
         dataset.entry_type,
-        _string_or_empty(dataset.component_type),
-        dataset.meta,
+        _qualifiers_from_openapi(dataset.qualifiers),
+        _annotations_from_openapi(dataset.annotations),
         dataset.axes,
         string(dataset.dtype),
         _fill_value(dataset.fill_value),
@@ -367,7 +402,7 @@ function from_openapi(
     if dataset.path != expected
         throw(
             ArgumentError(
-                "model $model_name: dataset $(dataset_key(result)) has path \"$(dataset.path)\", expected \"$expected\"",
+                "model $model_name: dataset $(result.name) has path \"$(dataset.path)\", expected \"$expected\"",
             ),
         )
     end

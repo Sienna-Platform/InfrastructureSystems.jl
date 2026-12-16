@@ -74,17 +74,15 @@ function _validate_axis(
 )
     axis_data = _read_axis_data(f, model_name, name, axis)
     _check_axis_data(model_name, name, axis, axis_data)
-    for (j, column) in enumerate(axis.columns)
-        if column.has_ids
-            _check_column(model_name, name, j, axis_data.ids, axis_data.labels, data)
-        end
+    for j in eachindex(axis.columns)
+        _check_column(model_name, name, j, axis_data.ids, axis_data.labels, data)
     end
     return
 end
 
 """
-Check the component axes of the model `model_name` against `data`: for every column with
-ids and every row, the label of the component or supplemental attribute with that id in
+Check the component axes of the model `model_name` against `data`: for every column and
+every row, the label of the component or supplemental attribute with that id in
 `data` (see `output_label`) must equal the stored label. Throw `ArgumentError` on the first
 mismatch, missing id, or attribute type without a label rule. Return `nothing`.
 The check is by id and label only, not by component type. Type checking belongs to the

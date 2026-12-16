@@ -21,36 +21,74 @@ function _chunk_shape(axes::Vector{<:OutputAxis}, itemsize::Int)
     return chunks
 end
 
+# The `PathName` and `SnakeName` rules of the outputs schema.
+const _PATH_NAME_REGEX = r"\A(?!\.{1,2}\z)[^/\\]+\z"
+const _SNAKE_NAME_REGEX = r"\A[a-z][a-z0-9_]*\z"
+
+_annotation_value(x::AbstractString, ::AbstractString, ::AbstractString) = String(x)
+_annotation_value(x::Bool, ::AbstractString, ::AbstractString) = x
+_annotation_value(x::Integer, ::AbstractString, ::AbstractString) = Int64(x)
+_annotation_value(x::AbstractFloat, ::AbstractString, ::AbstractString) = Float64(x)
+
+function _annotation_value(x, name::AbstractString, key::AbstractString)
+    throw(
+        ArgumentError(
+            "dataset $name: annotation \"$key\" has the value $(repr(x)) of type $(typeof(x)), not a string, a number, or a boolean",
+        ),
+    )
+end
+
 """
-Build the `OutputDataset` of one entry. `container` is the output container name (for
-example `"variables"`). `entry_type`, `component_type`, and `meta` give the dataset key; use
-`""` for a dataset that has no component. `axes` gives the axes of the dataset in storage
-order. `unit_system` is `IS.SU`, `IS.CU`, or `IS.NU`; `natural_units` gives the
-`allowed_units` entry (for example `"rad"`) and is required only for `IS.NU`. The chunk size
-is 1 on an append axis and at least 1 on every axis. A chunk holds at most
-`MAX_CHUNK_BYTES`: the axes that `shrinks_first` marks shrink first, then the other
-non-append axes in order.
+Build the `OutputDataset` of one entry. `name` identifies the dataset in its model and is
+one path segment: not empty, not `.` or `..`, and without a slash or backslash.
+`entry_type` names the producer's type for the values. `axes` gives the axes of the dataset
+in storage order. `qualifiers` maps lower snake case keys to string values that tell apart
+datasets of one entry type on the same rows. `annotations` maps keys to string, number, or
+boolean values that only the readers of one convention use. `unit_system` is `IS.SU`,
+`IS.CU`, or `IS.NU`; `natural_units` gives the `allowed_units` entry (for example `"rad"`)
+and is required only for `IS.NU`. The chunk size is 1 on an append axis and at least 1 on
+every axis. A chunk holds at most `MAX_CHUNK_BYTES`: the axes that `shrinks_first` marks
+shrink first, then the other non-append axes in order. Throw `ArgumentError` that names the
+dataset for a bad name, qualifier key, annotation value, or dtype.
 """
 function dataset_descriptor(
-    container::AbstractString,
+    name::AbstractString,
     entry_type::AbstractString,
-    component_type::AbstractString,
-    meta::AbstractString,
     axes::Vector{<:OutputAxis};
     quantity_kind::AbstractString,
     unit_system,
     natural_units::AbstractString = "",
+    qualifiers::AbstractDict{<:AbstractString, <:AbstractString} = Dict{String, String}(),
+    annotations::AbstractDict{<:AbstractString} = Dict{String, AnnotationValue}(),
     dtype::String = "f64",
     filters::Vector{String} = ["shuffle", "deflate:3"],
 )
+    if !occursin(_PATH_NAME_REGEX, name)
+        throw(
+            ArgumentError(
+                "dataset name \"$name\" is not one path segment: it is empty, \".\", or \"..\", or has a slash or backslash",
+            ),
+        )
+    end
+    for key in keys(qualifiers)
+        if !occursin(_SNAKE_NAME_REGEX, key)
+            throw(
+                ArgumentError(
+                    "dataset $name: qualifier key \"$key\" is not lower snake case",
+                ),
+            )
+        end
+    end
     if !haskey(_DTYPES, dtype)
-        throw(ArgumentError("unknown dtype \"$dtype\""))
+        throw(ArgumentError("dataset $name: unknown dtype \"$dtype\""))
     end
     return OutputDataset(
-        String(container),
+        String(name),
         String(entry_type),
-        String(component_type),
-        String(meta),
+        Dict{String, String}(String(k) => String(v) for (k, v) in qualifiers),
+        Dict{String, AnnotationValue}(
+            String(k) => _annotation_value(v, name, k) for (k, v) in annotations
+        ),
         String[axis_name(axis) for axis in axes],
         dtype,
         _DTYPES[dtype][2],

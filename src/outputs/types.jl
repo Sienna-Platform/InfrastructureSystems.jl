@@ -34,7 +34,6 @@ One component type of a component axis.
 """
 struct ComponentAxisColumn
     component_type::String
-    has_ids::Bool
 end
 
 """
@@ -57,14 +56,21 @@ struct LabelAxis <: OutputAxis
 end
 
 """
-Description of one dataset of the HDF5 file. `component_type` is `""` when the dataset has
-no component.
+Value of a dataset annotation: a string, a number, or a boolean.
+"""
+const AnnotationValue = Union{String, Int64, Float64, Bool}
+
+"""
+Description of one dataset of the HDF5 file. `name` identifies the dataset in its model.
+`entry_type` names the producer's type for the values. `qualifiers` holds named constants
+that tell apart datasets of one entry type on the same rows. `annotations` holds facts that
+only the readers of one convention use.
 """
 struct OutputDataset
-    container::String
+    name::String
     entry_type::String
-    component_type::String
-    meta::String
+    qualifiers::Dict{String, String}
+    annotations::Dict{String, AnnotationValue}
     axes::Vector{String}
     dtype::String
     fill_value::Union{String, Float64, Int64, Bool}
@@ -314,9 +320,9 @@ Return the `format_version` of the `OutputAttachment`.
 get_format_version(attachment::OutputAttachment) = attachment.format_version
 
 """
-Return the `container` of the `OutputDataset`.
+Return the `name` of the `OutputDataset`.
 """
-get_container(dataset::OutputDataset) = dataset.container
+get_name(dataset::OutputDataset) = dataset.name
 
 """
 Return the `entry_type` of the `OutputDataset`.
@@ -324,14 +330,14 @@ Return the `entry_type` of the `OutputDataset`.
 get_entry_type(dataset::OutputDataset) = dataset.entry_type
 
 """
-Return the `component_type` of the `OutputDataset`.
+Return the `qualifiers` of the `OutputDataset`.
 """
-get_component_type(dataset::OutputDataset) = dataset.component_type
+get_qualifiers(dataset::OutputDataset) = dataset.qualifiers
 
 """
-Return the `meta` of the `OutputDataset`.
+Return the `annotations` of the `OutputDataset`.
 """
-get_meta(dataset::OutputDataset) = dataset.meta
+get_annotations(dataset::OutputDataset) = dataset.annotations
 
 """
 Return the quantity kind of the `OutputDataset`.
@@ -362,11 +368,6 @@ get_columns(axis::ComponentAxis) = axis.columns
 Return the `component_type` of the `ComponentAxisColumn`.
 """
 get_component_type(column::ComponentAxisColumn) = column.component_type
-
-"""
-Return the `has_ids` of the `ComponentAxisColumn`.
-"""
-get_has_ids(column::ComponentAxisColumn) = column.has_ids
 
 """
 Return the `name` of the `OutputTable`.

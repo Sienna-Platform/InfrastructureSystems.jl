@@ -31,9 +31,12 @@ end
     @test IS.get_interval(outputs_axis(plan, "execution")) == Dates.Millisecond(86_400_000)
     @test IS.get_horizon(outputs_axis(plan, "horizon")) == Dates.Millisecond(48 * 3_600_000)
     ds = first(plan.datasets)
-    @test IS.dataset_key(ds) == ("FlowVariable", "Compressor", "")
-    @test IS.dataset_name(ds) == "FlowVariable__Compressor"
-    @test IS.dataset_name(plan.datasets[3]) ==
+    @test IS.get_name(ds) == "FlowVariable__Compressor"
+    @test IS.get_entry_type(ds) == "FlowVariable"
+    @test isempty(IS.get_qualifiers(ds))
+    @test IS.get_annotations(ds) ==
+          Dict{String, IS.AnnotationValue}("container" => "variables")
+    @test IS.get_name(plan.datasets[3]) ==
           "CompressorReserveVariable__CompressorReserve__Reserve_Up"
     em = outputs_model(m, "Emulate")
     @test typeof(outputs_axis(em, "time")) === IS.TimeAxis
@@ -102,13 +105,6 @@ end
     end
     fv = first(outputs_model(IS.read_outputs_document(path), "model").datasets).fill_value
     @test fv === false
-end
-
-@testset "dataset names" begin
-    @test IS.dataset_name("E", "", "") == "E"
-    @test IS.dataset_name("E", "", "m") == "E__m"
-    @test IS.dataset_name("E", "C", "") == "E__C"
-    @test IS.dataset_name("E", "C", "m") == "E__C__m"
 end
 
 @testset "negative durations are rejected" begin
@@ -207,7 +203,7 @@ end
 @testset "component-less datasets: name, path, and descriptor" begin
     ss = IS.read_outputs_document(outputs_fixture("steady_state"))
     d = outputs_model(ss, "model").datasets[2]
-    @test IS.dataset_key(d)[2] == "" && IS.dataset_name(d) == "SolverConverged"
+    @test IS.get_name(d) == "SolverConverged"
     @test IS.dataset_path("model", d) == "/model/datasets/SolverConverged"
 end
 

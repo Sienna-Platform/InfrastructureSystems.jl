@@ -3,7 +3,7 @@
 import HDF5
 
 const _SINGLE_JSON = outputs_fixture("single")
-const _KEY = ("FlowVariable", "Compressor", "")
+const _NAME = "FlowVariable__Compressor"
 
 # The fixture holds one execution. The writer tests need several.
 function _single_meta()
@@ -48,11 +48,11 @@ _dtype_zero(::Val{:bool}) = false
 
 # Zero values for every dataset of `m`, in the form `write_outputs` takes.
 function _all_values(m)
-    vals = Dict()
+    vals = Dict{Tuple{String, String}, Any}()
     for entry in IS.get_models(m), d in IS.get_datasets(entry)
         model = IS.get_name(entry)
         dims = Tuple(IS._dataset_dims(IS._dataset_axes(entry, d)))
-        vals[(model, IS.dataset_key(d)...)] =
+        vals[(model, IS.get_name(d))] =
             fill(_dtype_zero(Val(Symbol(d.dtype))), dims)
     end
     return vals
@@ -91,8 +91,8 @@ end
 
 # Write every dataset, table, and bundle of `m`, but no attachment.
 function _write_all_but_attachments!(w, m, dir)
-    for (k, v) in _all_values(m)
-        IS.write_values!(w, k[1], k[2:end], v)
+    for ((model, name), v) in _all_values(m)
+        IS.write_values!(w, model, name, v)
     end
     for ((model, name), cols) in _all_tables(m)
         IS.write_table!(w, model, name, cols)
@@ -116,7 +116,7 @@ _fail_inside(::HDF5.Group) = error("attachment producer failed")
     dir = mktempdir()
     vals = rand(48, 76, 7)
     IS.write_outputs(dir, m; axis_data = simulation_axis_data(m),
-        values = merge(_all_values(m), Dict(("model", _KEY...) => vals)),
+        values = merge(_all_values(m), Dict(("model", _NAME) => vals)),
         tables = _all_tables(m), systems = _bundle_systems(m))
     @test isfile(joinpath(dir, "outputs.json")) && isfile(joinpath(dir, "outputs.h5"))
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
@@ -139,7 +139,7 @@ end
     w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
     @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.RUNNING
-    IS.write_execution!(w, "model", _KEY, fill(2.0, 48, 76), 3)
+    IS.write_execution!(w, "model", _NAME, fill(2.0, 48, 76), 3)
     IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
         a = read(f["/model/datasets/FlowVariable__Compressor"])
@@ -151,10 +151,10 @@ end
 @testset "outputs writer: append bounds" begin
     m = _single_meta()
     w = IS.open_outputs_writer(mktempdir(), m; axis_data = simulation_axis_data(m))
-    @test_throws ArgumentError IS.write_execution!(w, "model", _KEY, fill(1.0, 48, 76), 8)
-    @test_throws ArgumentError IS.write_execution!(w, "model", _KEY, fill(1.0, 47, 76), 1)
+    @test_throws ArgumentError IS.write_execution!(w, "model", _NAME, fill(1.0, 48, 76), 8)
+    @test_throws ArgumentError IS.write_execution!(w, "model", _NAME, fill(1.0, 47, 76), 1)
     @test_throws ArgumentError IS.write_execution!(
-        w, "model", ("Nope", "Compressor", ""), fill(1.0, 48, 76), 1)
+        w, "model", "Nope", fill(1.0, 48, 76), 1)
     IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
     @test_throws ArgumentError IS.finalize!(w; status = IS.Simulation.RunStatus.FAILED)
 end
@@ -297,7 +297,7 @@ end
     m = _single_meta()
     ad = simulation_axis_data(m)
     uuid, name = first(IS.get_systems(m))
-    vals = merge(_all_values(m), Dict(("model", _KEY...) => rand(48, 76, 7)))
+    vals = merge(_all_values(m), Dict(("model", _NAME) => rand(48, 76, 7)))
     tbls = _all_tables(m)
     dir = mktempdir()
     IS.write_outputs(dir, m; axis_data = ad, values = vals, tables = tbls,
@@ -336,7 +336,7 @@ end
     m = _single_meta()
     dir = mktempdir()
     w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
-    IS.write_execution!(w, "model", _KEY, fill(4.0, 48, 76), 2)
+    IS.write_execution!(w, "model", _NAME, fill(4.0, 48, 76), 2)
     flush(w)
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r") do f
         a = read(f["/model/datasets/FlowVariable__Compressor"])
@@ -360,8 +360,8 @@ end
     @test_throws ArgumentError IS.finalize!(
         w; status = IS.Simulation.RunStatus.INITIALIZED)
     @test w.document.status == IS.Simulation.RunStatus.RUNNING
-    for (k, v) in _all_values(m)
-        IS.write_values!(w, k[1], k[2:end], v)
+    for ((model, name), v) in _all_values(m)
+        IS.write_values!(w, model, name, v)
     end
     for ((model, name), cols) in _all_tables(m)
         IS.write_table!(w, model, name, cols)
@@ -390,15 +390,16 @@ end
     @test_throws joinpath(dir, "outputs.h5") IS.open_outputs_writer(
         dir, m; axis_data = ad)
     @test_throws ArgumentError IS.write_outputs(
-        dir, m; axis_data = ad, values = Dict(), tables = Dict())
+        dir, m; axis_data = ad, values = Dict{Tuple{String, String}, Any}(), tables = Dict(),
+    )
 end
 
 @testset "outputs writer: a failed JSON write leaves the writer finalizable" begin
     m = _single_meta()
     dir = mktempdir()
     w = IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
-    for (k, v) in _all_values(m)
-        IS.write_values!(w, k[1], k[2:end], v)
+    for ((model, name), v) in _all_values(m)
+        IS.write_values!(w, model, name, v)
     end
     for ((model, name), cols) in _all_tables(m)
         IS.write_table!(w, model, name, cols)
@@ -425,7 +426,7 @@ end
         @test_throws ArgumentError IS.write_execution!(
             w,
             "model",
-            _KEY,
+            _NAME,
             fill(1.0, 48, 76),
             1,
         )
@@ -455,9 +456,9 @@ end
         w; status = success)
     @test w.document.status == IS.Simulation.RunStatus.RUNNING && isopen(w.file)
     # a failed attempt leaves the writer usable
-    for (k, v) in _all_values(m)
-        if k[2:end] != _KEY
-            IS.write_values!(w, k[1], k[2:end], v)
+    for ((model, name), v) in _all_values(m)
+        if name != _NAME
+            IS.write_values!(w, model, name, v)
         end
     end
     for ((model, name), cols) in _all_tables(m)
@@ -465,11 +466,11 @@ end
     end
     # a dataset with an execution that was never written
     for i in 1:6
-        IS.write_execution!(w, "model", _KEY, fill(1.0, 48, 76), i)
+        IS.write_execution!(w, "model", _NAME, fill(1.0, 48, 76), i)
     end
     @test_throws "dataset FlowVariable__Compressor lacks executions [7]" IS.finalize!(
         w; status = success)
-    IS.write_execution!(w, "model", _KEY, fill(1.0, 48, 76), 7)
+    IS.write_execution!(w, "model", _NAME, fill(1.0, 48, 76), 7)
     @test_throws "bundle directory" IS.finalize!(w; status = success)
     @test w.document.status == IS.Simulation.RunStatus.RUNNING && isopen(w.file)
     for name in values(IS.get_systems(m))
@@ -509,7 +510,8 @@ end
     m = _single_meta()
     dir = mktempdir()
     @test_throws "never written" IS.write_outputs(dir, m;
-        axis_data = simulation_axis_data(m), values = Dict(), tables = Dict())
+        axis_data = simulation_axis_data(m), values = Dict{Tuple{String, String}, Any}(),
+        tables = Dict())
     @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
           IS.Simulation.RunStatus.FAILED
 end

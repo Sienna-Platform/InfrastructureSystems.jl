@@ -60,7 +60,10 @@ Read
 | HDF5 dataset    | One node of the HDF5 file                                                                                                          |
 | table           | A set of 1-D columns with one length                                                                                               |
 | attachment      | A declared HDF5 group of a model, `/<model name>/attachments/<attachment name>`, that the producer fills and IS does not interpret |
-| dataset key     | The tuple `(entry_type, component_type, meta)` that identifies a dataset in a model                                                |
+| dataset name    | The `name` string that identifies a dataset in a model, chosen by the producer                                                     |
+| entry type      | The name of the producer's type for the values of a dataset, such as a variable type; for a dual, the constraint type              |
+| qualifiers      | Named string constants of a dataset that tell apart datasets of one entry type on the same rows, such as `bound` = `upper`         |
+| annotations     | Facts about a dataset that only the readers of one convention use; a reader that ignores them still reads every value              |
 | axis name       | The string that identifies an axis in a model                                                                                      |
 | id              | The integer id of a component or of a supplemental attribute in its system                                                         |
 | uuid            | The UUID of a system                                                                                                               |
@@ -86,11 +89,12 @@ bundle = "system-1"
 
 # 1. Declare the axes of the model.
 time_axis = IS.TimeAxis(Dates.DateTime(2024, 1, 1), Dates.Hour(1), 3)
-pipe_axis = IS.ComponentAxis([IS.ComponentAxisColumn("ExamplePipe", false)], 2)
+pipe_axis = IS.ComponentAxis([IS.ComponentAxisColumn("ExamplePipe")], 2)
 
-# 2. Declare one dataset. It names its axes in storage order.
+# 2. Declare one dataset. Its name identifies it in the model. It names its axes in
+# storage order.
 dataset = IS.dataset_descriptor(
-    "variables", "ExampleFlowVariable", "ExamplePipe", "",
+    "ExampleFlowVariable__ExamplePipe", "ExampleFlowVariable",
     IS.OutputAxis[time_axis, pipe_axis];
     quantity_kind = "VolumeFlow", unit_system = IS.NU, natural_units = "m3/s",
 )
@@ -105,23 +109,22 @@ model = IS.OutputsModel(;
 producer = IS.ProducerInfo("Example", "0.1.0", "julia $VERSION")
 doc = IS.OutputsDocument("single", producer, Dict(source_data_uuid => bundle), [model])
 
-# 4. Give the data of each component axis, by model name and axis name.
+# 4. Give the ids and labels of each component axis, by model name and axis name.
 axis_data = Dict(
-    ("model", IS.axis_name(pipe_axis)) =>
-        IS.AxisData(zeros(Int64, 0, 0), ["pipe1" "pipe2"]),
+    ("model", IS.axis_name(pipe_axis)) => IS.AxisData([1 2], ["pipe1" "pipe2"]),
 )
 
 # 5. Write. The array is in Julia order: the reverse of the dataset axes.
 writer = IS.open_outputs_writer(dir, doc; axis_data = axis_data)
 values = [1.0 2.0 3.0; 4.0 5.0 6.0]
-IS.write_values!(writer, "model", IS.dataset_key(dataset), values)
+IS.write_values!(writer, "model", IS.get_name(dataset), values)
 mkpath(joinpath(dir, bundle))  # The package that owns the system writes its bundle here.
 IS.finalize!(writer; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
 
 # 6. Read.
 reader = IS.open_outputs_reader(dir)
 read_values, axis_names =
-    IS.read_dataset(reader, "model", "ExampleFlowVariable", "ExamplePipe")
+    IS.read_dataset(reader, "model", "ExampleFlowVariable__ExamplePipe")
 @test read_values == values
 @test axis_names == ["ExamplePipe", "time"]
 @test IS.get_timestamps(IS.read_axis_data(reader, "model", "time")) ==

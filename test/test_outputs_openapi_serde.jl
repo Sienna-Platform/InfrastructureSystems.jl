@@ -22,15 +22,18 @@ end
     @test time_axis.group == "/m/axes/time"
     @test time_axis.resolution == "PT1H"
     @test time_axis.initial_timestamp == "2024-01-01T00:00:00"
-    component = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe", true)], 2)
+    component = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 2)
     @test IS.to_openapi(component, "m").group == "/m/axes/Pipe"
     @test typeof(IS.to_openapi(component, "m").subset) == IS.OpenAPI.Runtime.Absent
     dataset = IS.OutputDataset(
-        "variables", "FlowVariable", "Pipe", "", ["time", "Pipe"], "f64", "NaN",
+        "pipe_flow", "FlowVariable", Dict{String, String}(),
+        Dict{String, IS.AnnotationValue}(), ["time", "Pipe"], "f64", "NaN",
         "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"],
     )
     wire = IS.to_openapi(dataset, "m")
-    @test wire.path == "/m/datasets/FlowVariable__Pipe"
+    @test wire.path == "/m/datasets/pipe_flow"
+    @test typeof(wire.qualifiers) == IS.OpenAPI.Runtime.Absent
+    @test typeof(wire.annotations) == IS.OpenAPI.Runtime.Absent
     @test string(wire.unit_system) == "NATURAL_UNITS"
     @test wire.layout.chunks == [3, 2]
     table = IS.OutputTable("stats", 2, [IS.OutputColumn("execution", "i64")])
@@ -108,6 +111,33 @@ end
     end
     dataset = _decode_file(path).models[1].datasets[1]
     @test dataset.fill_value === 1.0e20
+end
+
+@testset "outputs serde: qualifiers and annotations keep their value types" begin
+    doc = IS.read_outputs_document(outputs_fixture("single"))
+    model = outputs_model(doc, "model")
+    annotations = Dict{String, IS.AnnotationValue}(
+        "container" => "variables",
+        "rank" => 2,
+        "weight" => 0.5,
+        "final" => true,
+    )
+    model.datasets[1] = _with(
+        model.datasets[1];
+        qualifiers = Dict("bound" => "upper"),
+        annotations = annotations,
+    )
+    back = first(
+        outputs_model(IS._decode_document(IS._encode_document(doc)), "model").datasets,
+    )
+    @test IS.get_qualifiers(back) == Dict("bound" => "upper")
+    for (key, value) in annotations
+        @test IS.get_annotations(back)[key] === value
+    end
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["datasets"][1]["annotations"]["big"] = 100000000000000000000
+    end
+    @test IS.get_annotations(_decode_file(path).models[1].datasets[1])["big"] === 1.0e20
 end
 
 @testset "outputs serde: attachments round trip" begin
