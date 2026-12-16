@@ -121,6 +121,35 @@ end
 function _read_axis_data(
     f::HDF5.File,
     model_name::AbstractString,
+    name::AbstractString,
+    axis::AggregateAxis,
+)
+    g = f[axis_group(model_name, axis)]
+    for dataset_name in ("labels", "member_ids", "member_offsets", "member_types")
+        if !haskey(g, dataset_name)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis $name has no $dataset_name HDF5 dataset",
+                ),
+            )
+        end
+    end
+    try
+        return AggregateAxisData(
+            read(g["labels"]),
+            read(g["member_ids"]),
+            read(g["member_offsets"]),
+            read(g["member_types"]),
+        )
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(ArgumentError("model $model_name: axis $name: $(e.msg)"))
+    end
+end
+
+function _read_axis_data(
+    f::HDF5.File,
+    model_name::AbstractString,
     ::AbstractString,
     axis::Union{TimeAxis, ExecutionAxis},
 )
@@ -133,8 +162,9 @@ end
 
 """
 Return the `AxisData` stored for the axis `name` of the model `model_name`. A time or
-execution axis gives its stored timestamps, a component axis gives its ids and labels, and a
-horizon or label axis gives an empty `AxisData`.
+execution axis gives its stored timestamps, a component axis gives its ids and labels, an
+aggregate axis gives an `AggregateAxisData`, and a horizon or label axis gives an empty
+`AxisData`.
 """
 function read_axis_data(
     reader::OutputsReader,

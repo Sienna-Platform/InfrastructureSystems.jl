@@ -1,10 +1,15 @@
 """
+Supertype of the per-axis data that a producer gives for an axis and `read_axis_data` returns.
+"""
+abstract type AbstractAxisData end
+
+"""
 Per-axis data, in Julia order. A producer gives it for component axes only. For a component
 axis, `labels` and `ids` have size `(ncols, N)`. HDF5 stores them in C order as
 `[N, ncols]`. `read_axis_data` returns the
 stored `timestamps` of a time or execution axis in it.
 """
-struct AxisData
+struct AxisData <: AbstractAxisData
     ids::Matrix{Int64}
     labels::Matrix{String}
     timestamps::Vector{Dates.DateTime}
@@ -44,6 +49,115 @@ get_labels(data::AxisData) = data.labels
 
 "Return the timestamps of the `AxisData`."
 get_timestamps(data::AxisData) = data.timestamps
+
+"""
+Per-axis data of an aggregate axis: one label per row and the members of each row. Row `k`
+has the members `member_ids[member_offsets[k] + 1:member_offsets[k + 1]]`, with the entity
+type names in `member_types` at the same positions. `member_offsets` has one more entry than
+`labels`, starts at 0, and increases strictly, because every row has a member.
+"""
+struct AggregateAxisData <: AbstractAxisData
+    labels::Vector{String}
+    member_ids::Vector{Int64}
+    member_offsets::Vector{Int64}
+    member_types::Vector{String}
+
+    function AggregateAxisData(
+        labels::Vector{String},
+        member_ids::Vector{Int64},
+        member_offsets::Vector{Int64},
+        member_types::Vector{String},
+    )
+        n = length(labels)
+        if length(member_offsets) != n + 1
+            throw(
+                ArgumentError(
+                    "member_offsets has $(length(member_offsets)) entries, expected $(n + 1) for $n labels",
+                ),
+            )
+        end
+        if first(member_offsets) != 0
+            throw(
+                ArgumentError(
+                    "the first member offset is $(first(member_offsets)), expected 0",
+                ),
+            )
+        end
+        for k in 1:n
+            if member_offsets[k + 1] <= member_offsets[k]
+                throw(
+                    ArgumentError(
+                        "member offsets must be strictly increasing: row $k (label $(labels[k])) has no members, offsets $(member_offsets[k]) and $(member_offsets[k + 1])",
+                    ),
+                )
+            end
+        end
+        if last(member_offsets) != length(member_ids) ||
+           length(member_ids) != length(member_types)
+            throw(
+                ArgumentError(
+                    "the last member offset is $(last(member_offsets)) with $(length(member_ids)) member ids and $(length(member_types)) member types; all three must be equal",
+                ),
+            )
+        end
+        return new(labels, member_ids, member_offsets, member_types)
+    end
+end
+
+"""
+Return the `AggregateAxisData` of an aggregate axis from one label, one vector of member ids,
+and one vector of member type names for each row. Throw `ArgumentError` when a row has no
+member or has different numbers of ids and types.
+"""
+function AggregateAxisData(
+    labels::Vector{String},
+    members::Vector{Vector{Int64}},
+    member_types::Vector{Vector{String}},
+)
+    if length(members) != length(labels) || length(member_types) != length(labels)
+        throw(
+            ArgumentError(
+                "$(length(labels)) labels, $(length(members)) member id vectors, and $(length(member_types)) member type vectors; all three must be equal",
+            ),
+        )
+    end
+    for k in eachindex(labels)
+        if length(members[k]) != length(member_types[k])
+            throw(
+                ArgumentError(
+                    "row $k (label $(labels[k])) has $(length(members[k])) ids and $(length(member_types[k])) types",
+                ),
+            )
+        end
+    end
+    offsets = Int64[0]
+    for row in members
+        push!(offsets, last(offsets) + length(row))
+    end
+    return AggregateAxisData(
+        labels,
+        reduce(vcat, members; init = Int64[]),
+        offsets,
+        reduce(vcat, member_types; init = String[]),
+    )
+end
+
+"Return the labels of the `AggregateAxisData`."
+get_labels(data::AggregateAxisData) = data.labels
+
+"Return a view of the member ids of row `row` of the `AggregateAxisData`."
+function get_member_ids(data::AggregateAxisData, row::Int)
+    return view(data.member_ids, _member_range(data, row))
+end
+
+"Return a view of the member type names of row `row` of the `AggregateAxisData`."
+function get_member_types(data::AggregateAxisData, row::Int)
+    return view(data.member_types, _member_range(data, row))
+end
+
+function _member_range(data::AggregateAxisData, row::Int)
+    return (data.member_offsets[row] + 1):data.member_offsets[row + 1]
+end
 
 # Open handle of the HDF5 dataset of one dataset with what `write_execution!` and `write_values!` need.
 # `exec_dim` is the execution dimension in Julia order, 0 when absent. `expected` is the
@@ -108,6 +222,51 @@ function _check_axis_set(doc::OutputsDocument, axis_data)
     return
 end
 
+_axis_description(::ComponentAxis) = "a component axis"
+_axis_description(::AggregateAxis) = "an aggregate axis"
+
+_axis_data_type(::ComponentAxis) = AxisData
+_axis_data_type(::AggregateAxis) = AggregateAxisData
+
+function _check_axis_data(
+    model_name::AbstractString,
+    name::AbstractString,
+    axis::OutputAxis,
+    data::AbstractAxisData,
+)
+    throw(
+        ArgumentError(
+            "model $model_name: axis \"$name\" is $(_axis_description(axis)) and takes $(_axis_data_type(axis)), got $(typeof(data))",
+        ),
+    )
+end
+
+function _check_axis_data(
+    model_name::AbstractString,
+    name::AbstractString,
+    axis::AggregateAxis,
+    data::AggregateAxisData,
+)
+    n = axis_length(axis)
+    if length(data.labels) != n
+        throw(
+            ArgumentError(
+                "model $model_name: axis \"$name\" has $(length(data.labels)) labels, expected $n",
+            ),
+        )
+    end
+    for (k, type_name) in enumerate(data.member_types)
+        if !occursin(_TYPE_NAME_PATTERN, type_name)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis \"$name\" member type $k is \"$type_name\", which is not a type name without parameters",
+                ),
+            )
+        end
+    end
+    return
+end
+
 function _check_axis_data(
     model_name::AbstractString,
     name::AbstractString,
@@ -133,6 +292,9 @@ function _check_axis_data(
     return
 end
 
+# The schema's rule for a component type name.
+const _TYPE_NAME_PATTERN = r"^[A-Z][A-Za-z0-9]*$"
+
 _write_axis!(::HDF5.Group, ::HorizonAxis, _, _) = nothing
 
 function _write_axis!(g::HDF5.Group, axis::LabelAxis, _, _)
@@ -144,6 +306,15 @@ function _write_axis!(g::HDF5.Group, axis::ComponentAxis, axis_data, model_axis)
     data = axis_data[model_axis]
     g["ids"] = data.ids
     g["labels"] = data.labels
+    return
+end
+
+function _write_axis!(g::HDF5.Group, axis::AggregateAxis, axis_data, model_axis)
+    data = axis_data[model_axis]
+    g["labels"] = data.labels
+    g["member_ids"] = data.member_ids
+    g["member_offsets"] = data.member_offsets
+    g["member_types"] = data.member_types
     return
 end
 
@@ -253,7 +424,7 @@ document. The default does nothing.
 function open_outputs_writer(
     dir::AbstractString,
     doc::OutputsDocument;
-    axis_data::Dict{Tuple{String, String}, AxisData},
+    axis_data::AbstractDict{Tuple{String, String}, <:AbstractAxisData},
     check::Function = _no_document_check,
 )
     validate_document(doc)
@@ -590,7 +761,7 @@ Throw `ArgumentError` before any write when a model of `doc` declares an attachm
 function write_outputs(
     dir::AbstractString,
     doc::OutputsDocument;
-    axis_data::Dict{Tuple{String, String}, AxisData},
+    axis_data::AbstractDict{Tuple{String, String}, <:AbstractAxisData},
     values::AbstractDict{Tuple{String, String}},
     tables::AbstractDict,
     systems::AbstractDict = Dict{String, Any}(),

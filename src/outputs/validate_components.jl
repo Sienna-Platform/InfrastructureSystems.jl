@@ -71,6 +71,24 @@ function _check_column(
     return
 end
 
+function _check_member(
+    where_::AbstractString,
+    id::Int64,
+    expected::AbstractString,
+    data::SystemData,
+)
+    entity = _resolve_id(data, id, where_)
+    found = _type_name(entity)
+    if found != expected
+        throw(
+            ArgumentError(
+                "$where_: member id $id is a $found, member type is $expected",
+            ),
+        )
+    end
+    return
+end
+
 function _validate_axis(
     ::HDF5.File,
     ::AbstractString,
@@ -98,13 +116,35 @@ function _validate_axis(
     return
 end
 
+function _validate_axis(
+    f::HDF5.File,
+    model_name::AbstractString,
+    name::AbstractString,
+    axis::AggregateAxis,
+    data::SystemData,
+)
+    axis_data = _read_axis_data(f, model_name, name, axis)
+    _check_axis_data(model_name, name, axis, axis_data)
+    for (row, label) in enumerate(axis_data.labels)
+        where_ = "model $model_name axis $name row $row ($label)"
+        for (id, expected) in
+            zip(get_member_ids(axis_data, row), get_member_types(axis_data, row))
+            _check_member(where_, id, expected, data)
+        end
+    end
+    return
+end
+
 """
-Check the component axes of the model `model_name` against `data`. For every column and
+Check the component and aggregate axes of the model `model_name` against `data`. For every
+member of every aggregate row, the id must resolve to a component or supplemental attribute of
+`data` and its type name must equal the stored member type. For every component column and
 every row, the id must resolve to a component or supplemental attribute of `data`, its type name
 (`string(nameof(typeof(entity)))`, without type parameters) must equal the column's
 `component_type`, and its label (see `output_label`) must equal the stored label. Throw
 `ArgumentError` on the first mismatch, missing id, or attribute type without a label rule. The
-error names the model, the axis, the column index and type, the id, and the type found. Return
+error names the model, the axis, the column index and type or the row and label, the id, and
+the type found. Return
 `nothing`.
 """
 function validate_components(

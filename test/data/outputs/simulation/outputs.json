@@ -262,6 +262,12 @@
           ],
           "length": 73,
           "group": "/Operate/axes/Junction"
+        },
+        {
+          "kind": "aggregate",
+          "name": "pipe_groups",
+          "length": 1,
+          "group": "/Operate/axes/pipe_groups"
         }
       ],
       "datasets": [
@@ -290,6 +296,35 @@
             ]
           },
           "path": "/Operate/datasets/FlowVariable__Compressor",
+          "annotations": {
+            "container": "variables"
+          }
+        },
+        {
+          "name": "FlowVariable__pipe_groups",
+          "entry_type": "FlowVariable",
+          "quantity_kind": "MassFlowRate",
+          "units": "pu",
+          "unit_system": "SYSTEM_BASE",
+          "axes": [
+            "execution",
+            "pipe_groups",
+            "horizon"
+          ],
+          "dtype": "f64",
+          "fill_value": "NaN",
+          "layout": {
+            "chunks": [
+              1,
+              1,
+              12
+            ],
+            "filters": [
+              "shuffle",
+              "deflate:3"
+            ]
+          },
+          "path": "/Operate/datasets/FlowVariable__pipe_groups",
           "annotations": {
             "container": "variables"
           }

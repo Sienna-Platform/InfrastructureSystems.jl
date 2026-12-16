@@ -256,3 +256,202 @@ end
     @test size(IS.get_labels(ad)) == (1, 0)
     @test IS.validate_components(a, "model", data) === nothing
 end
+
+# Test entity type for the members of an aggregate axis.
+struct Pipe <: IS.InfrastructureSystemsComponent
+    name::String
+    internal::IS.InfrastructureSystemsInternal
+end
+Pipe(name) = Pipe(name, IS.InfrastructureSystemsInternal())
+
+@testset "outputs: aggregate axis data stores members by row" begin
+    d = IS.AggregateAxisData(
+        ["j1_j2_twin", "p7"], [[11, 12], [13]], [["Pipe", "Compressor"], ["Pipe"]],
+    )
+    @test d.member_offsets == [0, 2, 3]
+    @test collect(IS.get_member_ids(d, 1)) == [11, 12]
+    @test collect(IS.get_member_types(d, 1)) == ["Pipe", "Compressor"]
+    @test collect(IS.get_member_ids(d, 2)) == [13]
+    @test IS.get_labels(d) == ["j1_j2_twin", "p7"]
+    @test_throws ArgumentError IS.AggregateAxisData(["g"], [Int64[]], [String[]])
+    @test_throws ArgumentError IS.AggregateAxisData(["g"], [[1, 2]], [["Pipe"]])
+    @test_throws r"row 2.*1 ids and 2 types" IS.AggregateAxisData(
+        ["a", "b"], [[1, 2], [3]], [["Pipe", "Pipe"], ["Pipe", "Pipe"]])
+    @test_throws ArgumentError IS.AggregateAxisData(["a"], [[1]], [["Pipe"], ["Pipe"]])
+    # the four-field constructor checks the offsets
+    ids = Int64[1, 2]
+    types = ["Pipe", "Pipe"]
+    @test_throws r"member_offsets has 3 entries, expected 2" IS.AggregateAxisData(
+        ["a"], ids, Int64[0, 1, 2], types)
+    @test_throws r"first member offset" IS.AggregateAxisData(["a"], ids, Int64[1, 2], types)
+    @test_throws r"strictly increasing" IS.AggregateAxisData(
+        ["a", "b"], ids, Int64[0, 0, 2], types)
+    @test_throws r"last member offset" IS.AggregateAxisData(["a"], ids, Int64[0, 1], types)
+    @test_throws r"2 member ids and 1 member types" IS.AggregateAxisData(
+        ["a"], ids, Int64[0, 2], ["Pipe"])
+    @test IS.AggregateAxisData(["a"], ids, Int64[0, 2], types).member_ids == ids
+end
+
+@testset "outputs: aggregate axis name takes the subset" begin
+    @test IS.axis_name(IS.AggregateAxis("pipe_groups", 2)) == "pipe_groups"
+    @test IS.axis_name(IS.AggregateAxis("pipe_groups", 2, "ub")) == "pipe_groups__ub"
+    @test IS.axis_length(IS.AggregateAxis("pipe_groups", 2)) == 2
+    @test IS.takes_axis_data(IS.AggregateAxis("pipe_groups", 2))
+end
+
+# Pipes take ids 1 to 3, the compressor takes id 4.
+function _aggregate_system()
+    data = IS.SystemData()
+    for name in ("p1", "p2", "p3")
+        IS.add_component!(data, Pipe(name))
+    end
+    IS.add_component!(data, Compressor("c1"))
+    return data
+end
+
+function _aggregate_data(data; second_member = "p2")
+    p1 = IS.get_component(Pipe, data, "p1")
+    p2 = IS.get_component(Pipe, data, second_member)
+    c1 = IS.get_component(Compressor, data, "c1")
+    return IS.AggregateAxisData(
+        ["p1_c1_twin", "p2"],
+        [[IS.get_id(p1), IS.get_id(c1)], [IS.get_id(p2)]],
+        [["Pipe", "Compressor"], ["Pipe"]],
+    )
+end
+
+# A model with the given axis and no datasets, written with `axis_data` under the axis name.
+function _one_model_writer_args(axis, axis_data)
+    uuid = "11111111-2222-3333-4444-555555555555"
+    model = IS.OutputsModel(;
+        name = "model", model_type = "emulation", source_data_uuid = uuid,
+        supports_realized_values_post_calculation = false,
+        settings = Dict{String, Any}(), axes = IS.OutputAxis[axis],
+        datasets = IS.OutputDataset[],
+    )
+    doc = IS.OutputsDocument(
+        "single", IS.ProducerInfo("Test", "0.1.0", "julia $VERSION"),
+        Dict(uuid => IS.system_bundle_dirname(uuid)), [model],
+    )
+    return doc,
+    (;
+        axis_data = Dict{Tuple{String, String}, IS.AbstractAxisData}(
+            ("model", IS.axis_name(axis)) => axis_data,
+        ),
+        systems = Dict(uuid => _MockSystem()),
+        values = Dict{Tuple{String, String}, Any}(),
+        tables = Dict{Tuple{String, String}, Any}(),
+    )
+end
+
+function _aggregate_reader(axis, axis_data)
+    doc, kwargs = _one_model_writer_args(axis, axis_data)
+    dir = mktempdir()
+    IS.write_outputs(dir, doc; kwargs...)
+    return IS.open_outputs_reader(dir)
+end
+
+@testset "outputs: aggregate axis writes, reads back, and validates" begin
+    data = _aggregate_system()
+    written = _aggregate_data(data)
+    axis = IS.AggregateAxis("pipe_groups", 2)
+    a = _aggregate_reader(axis, written)
+    @test IS.get_axis(a, "model", "pipe_groups") == axis
+    read_back = IS.read_axis_data(a, "model", "pipe_groups")
+    @test read_back isa IS.AggregateAxisData
+    for field in fieldnames(IS.AggregateAxisData)
+        @test getfield(read_back, field) == getfield(written, field)
+    end
+    @test collect(IS.get_member_types(read_back, 1)) == ["Pipe", "Compressor"]
+    @test IS.validate_components(a, "model", data) === nothing
+
+    # a subset axis stores its data under the axis name with the subset
+    sub = IS.AggregateAxis("pipe_groups", 2, "ub")
+    a = _aggregate_reader(sub, written)
+    @test IS.read_axis_data(a, "model", "pipe_groups__ub").member_ids == written.member_ids
+    @test IS.validate_components(a, "model", data) === nothing
+
+    # a member whose entity type differs from member_types fails with axis, row, label, and id
+    a = _aggregate_reader(axis, written)
+    wrong = _aggregate_system()
+    IS.add_component!(wrong, Compressor("c2"))
+    c2 = IS.get_component(Compressor, wrong, "c2")
+    bad = IS.AggregateAxisData(
+        ["p1_c1_twin", "p2"],
+        [[IS.get_id(IS.get_component(Pipe, wrong, "p1")), IS.get_id(c2)],
+            [IS.get_id(c2)]],
+        [["Pipe", "Compressor"], ["Pipe"]],
+    )
+    a = _aggregate_reader(axis, bad)
+    err = try
+        IS.validate_components(a, "model", wrong)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    for part in ("model model", "axis pipe_groups", "row 2", "p2", "id $(IS.get_id(c2))",
+        "Compressor", "Pipe")
+        @test occursin(part, err.msg)
+    end
+    # a member id that names nothing fails
+    missing_id = IS.AggregateAxisData(["g", "h"], [[1], [99_999]], [["Pipe"], ["Pipe"]])
+    a = _aggregate_reader(axis, missing_id)
+    @test_throws r"axis pipe_groups row 2.*id 99999 is neither" IS.validate_components(
+        a, "model", data)
+end
+
+@testset "outputs: the writer rejects the wrong axis data kind" begin
+    data = _aggregate_system()
+    axis = IS.AggregateAxis("pipe_groups", 2)
+    doc, kwargs = _one_model_writer_args(axis, IS.AxisData([1 2], ["a" "b"]))
+    @test_throws r"model model: axis \"pipe_groups\" is an aggregate axis.*AxisData" IS.write_outputs(
+        mktempdir(), doc; kwargs...)
+    comp = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 2)
+    doc, kwargs = _one_model_writer_args(comp, _aggregate_data(data))
+    @test_throws r"model model: axis \"Pipe\" is a component axis.*AggregateAxisData" IS.write_outputs(
+        mktempdir(), doc; kwargs...)
+    # the data must have one label per row
+    doc, kwargs = _one_model_writer_args(
+        IS.AggregateAxis("pipe_groups", 3), _aggregate_data(data))
+    @test_throws r"axis \"pipe_groups\" has 2 labels, expected 3" IS.write_outputs(
+        mktempdir(), doc; kwargs...)
+end
+
+@testset "outputs: an aggregate axis round-trips through the document" begin
+    axis = IS.AggregateAxis("pipe_groups", 2, "ub")
+    doc, _ = _one_model_writer_args(axis, _aggregate_data(_aggregate_system()))
+    path = joinpath(mktempdir(), "outputs.json")
+    IS.write_outputs_document(path, doc)
+    back = IS.read_outputs_document(path)
+    @test only(IS.get_axes(only(IS.get_models(back)))) == axis
+    @test_throws r"group" IS.from_openapi(
+        IS.InfrastructureOutputSchemas.Axis(
+            IS.InfrastructureOutputSchemas.AggregateAxis(; kind = "aggregate",
+                name = "pipe_groups", length = 2, group = "/model/axes/other"),
+        ), "model")
+end
+
+@testset "outputs: an aggregate axis with no rows writes and validates" begin
+    empty = IS.AggregateAxisData(String[], Vector{Int64}[], Vector{String}[])
+    a = _aggregate_reader(IS.AggregateAxis("pipe_groups", 0), empty)
+    @test isempty(IS.get_labels(IS.read_axis_data(a, "model", "pipe_groups")))
+    @test IS.validate_components(a, "model", IS.SystemData()) === nothing
+end
+
+@testset "outputs: aggregate member types are type names without parameters" begin
+    bad = IS.AggregateAxisData(["g"], [[1]], [["Pipe{Int}"]])
+    doc, kwargs = _one_model_writer_args(IS.AggregateAxis("pipe_groups", 1), bad)
+    @test_throws r"axis \"pipe_groups\" member type 1 is \"Pipe\{Int\}\"" IS.write_outputs(
+        mktempdir(), doc; kwargs...)
+end
+
+@testset "outputs: a missing aggregate axis HDF5 dataset is an error" begin
+    a = _aggregate_reader(
+        IS.AggregateAxis("pipe_groups", 2), _aggregate_data(_aggregate_system()))
+    HDF5.h5open(joinpath(IS.get_directory(a), "outputs.h5"), "r+") do f
+        HDF5.delete_object(f, "/model/axes/pipe_groups/member_offsets")
+    end
+    @test_throws r"model model: axis pipe_groups has no member_offsets" IS.read_axis_data(
+        a, "model", "pipe_groups")
+end

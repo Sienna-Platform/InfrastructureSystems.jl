@@ -23,6 +23,13 @@ axis_name(::ExecutionAxis) = axis_name(ExecutionAxis)
 axis_name(::HorizonAxis) = axis_name(HorizonAxis)
 axis_name(axis::LabelAxis) = axis.name
 
+function axis_name(axis::AggregateAxis)
+    if isempty(axis.subset)
+        return axis.name
+    end
+    return string(axis.name, "__", axis.subset)
+end
+
 function axis_name(axis::ComponentAxis)
     name = join((column.component_type for column in axis.columns), "__")
     if isempty(axis.subset)
@@ -39,6 +46,7 @@ axis_length(axis::ExecutionAxis) = axis.count
 axis_length(axis::HorizonAxis) = axis.horizon_count
 axis_length(axis::ComponentAxis) = axis.length
 axis_length(axis::LabelAxis) = length(axis.labels)
+axis_length(axis::AggregateAxis) = axis.length
 
 """
 Return the timestamps of the axis.
@@ -65,10 +73,11 @@ shrinks_first(::TimeAxis) = true
 shrinks_first(::HorizonAxis) = true
 
 """
-Return `true` when the axis needs `AxisData` from the producer.
+Return `true` when the axis needs `AxisData` or `AggregateAxisData` from the producer.
 """
 takes_axis_data(::OutputAxis) = false
 takes_axis_data(::ComponentAxis) = true
+takes_axis_data(::AggregateAxis) = true
 
 _component_columns(::OutputAxis) = ComponentAxisColumn[]
 _component_columns(axis::ComponentAxis) = axis.columns

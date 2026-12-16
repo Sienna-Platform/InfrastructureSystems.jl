@@ -165,6 +165,16 @@ function to_openapi(axis::LabelAxis, ::AbstractString)
     )
 end
 
+function to_openapi(axis::AggregateAxis, model_name::AbstractString)
+    return InfrastructureOutputSchemas.AggregateAxis(;
+        kind = "aggregate",
+        name = axis.name,
+        length = axis.length,
+        group = axis_group(model_name, axis),
+        subset = _absent_if_empty(axis.subset),
+    )
+end
+
 function _qualifiers_to_openapi(qualifiers::Dict{String, String})
     if isempty(qualifiers)
         return OpenAPI.Runtime.ABSENT
@@ -357,6 +367,15 @@ end
 
 function from_openapi(axis::InfrastructureOutputSchemas.LabelAxis, ::AbstractString)
     return LabelAxis(axis.name, axis.labels)
+end
+
+function from_openapi(
+    axis::InfrastructureOutputSchemas.AggregateAxis,
+    model_name::AbstractString,
+)
+    result = AggregateAxis(axis.name, axis.length, _string_or_empty(axis.subset))
+    _check_axis_group(model_name, result, axis.group)
+    return result
 end
 
 _qualifiers_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) = Dict{String, String}()

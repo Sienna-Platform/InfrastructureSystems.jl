@@ -50,26 +50,27 @@ Read
 
 ## Glossary
 
-| Term            | Meaning                                                                                                                            |
-|:--------------- |:---------------------------------------------------------------------------------------------------------------------------------- |
-| artifact        | The directory with `outputs.json`, `outputs.h5`, and the system bundles                                                            |
-| document        | The content of `outputs.json`, an `IS.OutputsDocument`                                                                             |
-| model           | One `IS.OutputsModel` of the document                                                                                              |
-| model name      | The `name` string of a model                                                                                                       |
-| dataset         | One dense array that a model declares                                                                                              |
-| HDF5 dataset    | One node of the HDF5 file                                                                                                          |
-| table           | A set of 1-D columns with one length                                                                                               |
-| attachment      | A declared HDF5 group of a model, `/<model name>/attachments/<attachment name>`, that the producer fills and IS does not interpret |
-| dataset name    | The `name` string that identifies a dataset in a model, chosen by the producer                                                     |
-| entry type      | The name of the producer's type for the values of a dataset, such as a variable type; for a dual, the constraint type              |
-| qualifiers      | Named string constants of a dataset that tell apart datasets of one entry type on the same rows, such as `bound` = `upper`         |
-| annotations     | Facts about a dataset that only the readers of one convention use; a reader that ignores them still reads every value              |
-| axis name       | The string that identifies an axis in a model                                                                                      |
-| id              | The integer id of a component or of a supplemental attribute in its system                                                         |
-| uuid            | The UUID of a system                                                                                                               |
-| execution index | The position on the execution axis, from 1                                                                                         |
-| label           | One string entry of a component axis or of a label axis                                                                            |
-| bundle          | The directory of one serialized system in the artifact                                                                             |
+| Term            | Meaning                                                                                                                               |
+|:--------------- |:------------------------------------------------------------------------------------------------------------------------------------- |
+| artifact        | The directory with `outputs.json`, `outputs.h5`, and the system bundles                                                               |
+| document        | The content of `outputs.json`, an `IS.OutputsDocument`                                                                                |
+| model           | One `IS.OutputsModel` of the document                                                                                                 |
+| model name      | The `name` string of a model                                                                                                          |
+| dataset         | One dense array that a model declares                                                                                                 |
+| HDF5 dataset    | One node of the HDF5 file                                                                                                             |
+| table           | A set of 1-D columns with one length                                                                                                  |
+| attachment      | A declared HDF5 group of a model, `/<model name>/attachments/<attachment name>`, that the producer fills and IS does not interpret    |
+| dataset name    | The `name` string that identifies a dataset in a model, chosen by the producer                                                        |
+| entry type      | The name of the producer's type for the values of a dataset, such as a variable type; for a dual, the constraint type                 |
+| qualifiers      | Named string constants of a dataset that tell apart datasets of one entry type on the same rows, such as `bound` = `upper`            |
+| annotations     | Facts about a dataset that only the readers of one convention use; a reader that ignores them still reads every value                 |
+| axis name       | The string that identifies an axis in a model                                                                                         |
+| id              | The integer id of a component or of a supplemental attribute in its system                                                            |
+| uuid            | The UUID of a system                                                                                                                  |
+| execution index | The position on the execution axis, from 1                                                                                            |
+| label           | One string entry of a component, aggregate, or label axis                                                                             |
+| aggregate axis  | An axis with one row for each set of entities that has no id of its own; each row stores a label and the ids and types of its members |
+| bundle          | The directory of one serialized system in the artifact                                                                                |
 
 ## The OpenAPI serde
 
@@ -136,6 +137,21 @@ read_values, axis_names =
 
 `test/test_outputs_example.jl` runs this code.
 A producer that has its own key types (for example InfrastructureOptimizationModels) maps each key type to these plain values.
+
+## Aggregate axes
+
+An `IS.AggregateAxis(name, length)` has one row for each set of entities that has no id of its own, such as a group of parallel pipes.
+Its name is lower snake case.
+A subset (`IS.AggregateAxis(name, length, subset)`) makes the axis name `name__subset`.
+The producer gives an `IS.AggregateAxisData` for it: one label per row, and the ids and the type names of the members of each row.
+Every row has at least one member, and the members of one row may have different types.
+`IS.validate_components` resolves each member id in the system and compares the type name of the entity with the stored member type.
+
+```julia
+data = IS.AggregateAxisData(
+    ["j1_j2_twin", "p7"], [[11, 12], [13]], [["Pipe", "Compressor"], ["Pipe"]],
+)
+```
 
 A producer can store data that IS does not interpret in an attachment.
 Declare it with `IS.OutputAttachment(; name, format, format_version)` in `attachments` of the `OutputsModel`.

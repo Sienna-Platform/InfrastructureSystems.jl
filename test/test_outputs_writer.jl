@@ -24,8 +24,17 @@ function _fake_axis_data(ax::IS.ComponentAxis)
     return IS.AxisData(ids, labels)
 end
 
+function _fake_axis_data(ax::IS.AggregateAxis)
+    n = IS.axis_length(ax)
+    return IS.AggregateAxisData(
+        [string("name_", i) for i in 1:n],
+        [Int64[i] for i in 1:n],
+        [["Pipe"] for _ in 1:n],
+    )
+end
+
 function simulation_axis_data(m)
-    d = Dict{Tuple{String, String}, IS.AxisData}()
+    d = Dict{Tuple{String, String}, IS.AbstractAxisData}()
     for model in IS.get_models(m), ax in IS.get_axes(model)
         if IS.takes_axis_data(ax)
             d[(IS.get_name(model), IS.axis_name(ax))] = _fake_axis_data(ax)

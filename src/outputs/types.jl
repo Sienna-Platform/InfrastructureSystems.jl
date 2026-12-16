@@ -56,6 +56,18 @@ struct LabelAxis <: OutputAxis
 end
 
 """
+Axis with one row for each set of entities that has no id of its own. `subset` is `""` when
+the axis has no subset. The members of each row are stored in the `AggregateAxisData`.
+"""
+struct AggregateAxis <: OutputAxis
+    name::String
+    length::Int
+    subset::String
+end
+
+AggregateAxis(name::AbstractString, length::Int) = AggregateAxis(name, length, "")
+
+"""
 Value of a dataset annotation: a string, a number, or a boolean.
 """
 const AnnotationValue = Union{String, Int64, Float64, Bool}
