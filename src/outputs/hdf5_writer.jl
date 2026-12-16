@@ -15,8 +15,19 @@ function AxisData()
     return AxisData(zeros(Int64, 0, 0), Matrix{String}(undef, 0, 0), Dates.DateTime[])
 end
 
-"Return the `AxisData` of a component axis with the given ids and labels."
+"""
+Return the `AxisData` of a component axis with the given ids and labels. Both have size
+`(ncols, N)`: one row per column of the axis and one entry per axis row. Throw `ArgumentError` when
+their sizes differ.
+"""
 function AxisData(ids::Matrix{Int64}, labels::Matrix{String})
+    if size(ids) != size(labels)
+        throw(
+            ArgumentError(
+                "ids have size $(size(ids)) and labels have size $(size(labels)); both must be (ncols, N)",
+            ),
+        )
+    end
     return AxisData(ids, labels, Dates.DateTime[])
 end
 

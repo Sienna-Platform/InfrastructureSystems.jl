@@ -248,10 +248,10 @@ end
 
 """
 Resolve `labels` to the ids and names of components of type `U` in `sys`. Return `(ids,
-names)`: `ids` is a `Vector{Int}` with one id per label. `ids` is empty only when components of type
-`U` have no ids. A label that matches no component of type `U` is an error: the domain method
-must throw and name the label. `names` is a `Vector{String}`. A domain package adds methods
-for its system type.
+names)`: `ids` is a `Vector{Int}` with one id per label, never an empty vector for a
+non-empty `labels`. `names` is a `Vector{String}`. A label that matches no component of type
+`U` is an error: the domain method must throw and name the label. A type whose rows are not
+entities has no method. A domain package adds methods for its system type.
 """
 function resolve_ids_and_names(sys, ::Type{U}, labels::Vector{String}) where {U}
     throw(

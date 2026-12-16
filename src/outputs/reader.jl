@@ -114,7 +114,8 @@ function _read_axis_data(
     if !haskey(g, "ids")
         throw(ArgumentError("model $model_name: axis $name has no ids HDF5 dataset"))
     end
-    return AxisData(read(g["ids"]), read(g["labels"]))
+    # `validate_components` checks the stored shape against the axis and names the model and axis.
+    return AxisData(read(g["ids"]), read(g["labels"]), Dates.DateTime[])
 end
 
 function _read_axis_data(
