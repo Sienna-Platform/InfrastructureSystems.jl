@@ -323,6 +323,17 @@ end
           "CostCurve with power_units NU, vom_cost LinearCurve(0.0, 0.0), and value_curve:\n  QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0"
     @test sprint(show, "text/plain", fc; context = :compact => true) ==
           "EnergyInputCurve with power_units NU, energy_input_units MMBtu, energy_input_cost 4.0, energy_input_cost_units USD MMBtu^-1, energy_input_cost_time_series nothing, startup_energy_input_offtake LinearCurve(0.0, 0.0), vom_cost LinearCurve(0.0, 0.0), energy_input_type FUEL, and value_curve:\n  QuadraticCurve (a type of InfrastructureSystems.InputOutputCurve) where function is: f(x) = 1.0 x^2 + 2.0 x + 3.0"
+    # macOS prints fancy exponents by default; units still print as plain `^-1`.
+    withenv("UNITFUL_FANCY_EXPONENTS" => "true") do
+        @test occursin(
+            "energy_input_cost_units: USD MMBtu^-1",
+            sprint(show, "text/plain", fc),
+        )
+        @test occursin(
+            "energy_input_cost_units USD MMBtu^-1",
+            sprint(show, "text/plain", fc; context = :compact => true),
+        )
+    end
 
     @test IS.get_power_units(cc) == IS.NaturalUnit()
     @test IS.get_power_units(fc) == IS.NaturalUnit()
@@ -345,18 +356,18 @@ end
           IS.LinearCurve(1.0, 2.0)
     @test IS.get_vom_cost(
         IS.EnergyInputCurve(
-            zero(IS.InputOutputCurve), IS.CommodityUnits.MMBtu,
+            zero(IS.InputOutputCurve), IS.NU, IS.CommodityUnits.MMBtu,
             1.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.LinearCurve(10.0, 7.0),
-            IS.LinearCurve(3.0, 4.0)),
+            IS.LinearCurve(3.0, 4.0), IS.EnergyInputType.FUEL),
     ) ==
           IS.LinearCurve(3.0, 4.0)
     @test IS.get_startup_energy_input_offtake(
         IS.EnergyInputCurve(
-            zero(IS.InputOutputCurve), IS.CommodityUnits.MMBtu,
+            zero(IS.InputOutputCurve), IS.NU, IS.CommodityUnits.MMBtu,
             1.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.LinearCurve(10.0, 7.0),
-            IS.LinearCurve(3.0, 4.0)),
+            IS.LinearCurve(3.0, 4.0), IS.EnergyInputType.FUEL),
     ) ==
           IS.LinearCurve(10.0, 7.0)
 end
@@ -606,7 +617,7 @@ end
     data = IS.serialize(heat)
     @test data["energy_input_type"] == "HEAT"
     @test IS.deserialize(IS.EnergyInputCurve, data) == heat
-    # A document without the key reads as fuel.
+    # The schema defaults energy_input_type to FUEL, so a document without the key reads as fuel.
     delete!(data, "energy_input_type")
     @test IS.get_energy_input_type(IS.deserialize(IS.EnergyInputCurve, data)) ==
           IS.EnergyInputType.FUEL
@@ -615,7 +626,22 @@ end
         merge(IS.serialize(heat), Dict("energy_input_type" => "STEAM")),
     )
 
+    # A positional rebuild must state energy_input_type, or HEAT would reset to FUEL.
+    @test_throws MethodError IS.EnergyInputCurve(
+        IS.get_value_curve(heat), IS.SystemBaseUnit(), mmbtu, 5.0,
+        IS.get_energy_input_cost_units(heat), IS.get_startup_energy_input_offtake(heat),
+        IS.get_vom_cost(heat))
+    @test_throws MethodError IS.EnergyInputCurve(
+        IS.get_value_curve(heat), mmbtu, 5.0,
+        IS.get_energy_input_cost_units(heat), IS.get_startup_energy_input_offtake(heat),
+        IS.get_vom_cost(heat))
+
     @test IS.get_energy_input_type(zero(heat)) == IS.EnergyInputType.HEAT
+    rebuilt = IS.with_energy_input_cost(heat, 7.0)
+    @test IS.get_energy_input_type(rebuilt) == IS.EnergyInputType.HEAT
+    @test IS.get_energy_input_cost(rebuilt) == 7.0
+    @test IS.get_value_curve(rebuilt) == IS.get_value_curve(heat)
+    @test IS.get_energy_input_cost_units(rebuilt) == IS.get_energy_input_cost_units(heat)
     converted = IS.convert_power_units(heat, IS.NaturalUnit(), 100.0, 1.0)
     @test IS.get_energy_input_type(converted) == IS.EnergyInputType.HEAT
 end
@@ -700,6 +726,14 @@ end
     @test IS.get_value_curve(lc) == vc
     @test IS.get_function_data(lc) == IS.QuadraticFunctionData(1.0, 2.0, 3.0)
     @test IS.get_power_units(lc) == IS.NaturalUnit()
+    # macOS prints fancy exponents by default; the compact display still prints plain `^2`.
+    lc_exp = IS.LossCurve(vc, IS.NaturalUnit(), Unitful.u"m^2")
+    withenv("UNITFUL_FANCY_EXPONENTS" => "true") do
+        @test occursin(
+            "x_units m^2,",
+            sprint(show, "text/plain", lc_exp; context = :compact => true),
+        )
+    end
     @test lc == IS.LossCurve(vc, IS.NaturalUnit())
     @test isequal(lc, IS.LossCurve(vc, IS.NaturalUnit()))
     @test hash(lc) == hash(IS.LossCurve(vc, IS.NaturalUnit()))
@@ -1073,7 +1107,7 @@ end
         IS.NU, IS.CommodityUnits.MMBtu,
         12.5, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
         IS.LinearCurve(3.0),
-        IS.LinearCurve(7.0))
+        IS.LinearCurve(7.0), IS.EnergyInputType.FUEL)
     fc_su = _convert(fc, IS.SU, sb, db)
     @test fc_su isa IS.EnergyInputCurve
     @test IS.get_power_units(fc_su) == IS.SU
@@ -1114,7 +1148,7 @@ end
         IS.EnergyInputCurve(IS.QuadraticCurve(2.0, 3.0, 4.0), IS.NU,
             IS.CommodityUnits.MMBtu, 12.5, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.LinearCurve(0.0),
-            IS.LinearCurve(7.0))
+            IS.LinearCurve(7.0), IS.EnergyInputType.FUEL)
     cc = IS.CostCurve(fc)
     @test cc isa IS.CostCurve
     @test IS.get_power_units(cc) == IS.NU
@@ -1158,13 +1192,13 @@ end
         IS.EnergyInputCurve(IS.LinearCurve(5.0), IS.NU, IS.CommodityUnits.MMBtu, 2.0,
             IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.LinearCurve(1.0),
-            IS.LinearCurve(0.0)),
+            IS.LinearCurve(0.0), IS.EnergyInputType.FUEL),
     )
     @test_throws ArgumentError IS.CostCurve(
         IS.EnergyInputCurve(IS.LinearCurve(5.0), IS.NU, IS.CommodityUnits.MMBtu, 2.0,
             IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.LinearCurve(0.0, 1.0),
-            IS.LinearCurve(0.0)),
+            IS.LinearCurve(0.0), IS.EnergyInputType.FUEL),
     )
 
     # A time-series-backed energy input cost is not a scalar
@@ -1218,6 +1252,17 @@ end
     @test IS.deserialize(IS.EnergyInputCurve, data) == c
     delete!(data, "energy_input_cost_units")
     @test_throws "energy_input_cost_units" IS.deserialize(IS.EnergyInputCurve, data)
+
+    # The {T, U, Y, P} constructors check P against Y like the outer ones.
+    BadP = IS.EnergyInputCurve{
+        typeof(vc),
+        IS.NaturalUnit,
+        typeof(MMBtu / Unitful.hr),
+        typeof(USD / Unitful.L),
+    }
+    @test_throws ArgumentError BadP(; value_curve = vc, energy_input_cost = 1.0)
+    @test_throws ArgumentError BadP(vc, 1.0, nothing, IS.LinearCurve(0.0),
+        IS.LinearCurve(0.0), IS.EnergyInputType.FUEL)
 
     # The explicit CostCurve conversion prices the heat rate in USD per its own unit.
     cc = IS.CostCurve(IS.EnergyInputCurve(IS.LinearCurve(10.0), MMBtu, 1.0, USD / GJ))

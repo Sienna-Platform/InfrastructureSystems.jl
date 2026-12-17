@@ -159,6 +159,6 @@ function _show_expanded(io::IO, ::MIME"text/plain", curve::ValueCurveWithUnits)
     end
     print(io, "\n  power_units: $(get_power_units(curve))")
     for (key, units) in pairs(_free_axis_units(curve))
-        print(io, "\n  $key: $units")
+        print(io, "\n  $key: $(_units_string(units))")
     end
 end
