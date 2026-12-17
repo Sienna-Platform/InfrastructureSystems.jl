@@ -22,15 +22,18 @@ end
     @test time_axis.group == "/m/axes/time"
     @test time_axis.resolution == "PT1H"
     @test time_axis.initial_timestamp == "2024-01-01T00:00:00"
-    component = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe", true)], 2)
+    component = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 2)
     @test IS.to_openapi(component, "m").group == "/m/axes/Pipe"
     @test typeof(IS.to_openapi(component, "m").subset) == IS.OpenAPI.Runtime.Absent
     dataset = IS.OutputDataset(
-        "variables", "FlowVariable", "Pipe", "", ["time", "Pipe"], "f64", "NaN",
+        "pipe_flow", "FlowVariable", Dict{String, String}(),
+        Dict{String, IS.AnnotationValue}(), ["time", "Pipe"], "f64", "NaN",
         "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"],
     )
     wire = IS.to_openapi(dataset, "m")
-    @test wire.path == "/m/datasets/FlowVariable__Pipe"
+    @test wire.path == "/m/datasets/pipe_flow"
+    @test typeof(wire.qualifiers) == IS.OpenAPI.Runtime.Absent
+    @test typeof(wire.annotations) == IS.OpenAPI.Runtime.Absent
     @test string(wire.unit_system) == "NATURAL_UNITS"
     @test wire.layout.chunks == [3, 2]
     table = IS.OutputTable("stats", 2, [IS.OutputColumn("execution", "i64")])
@@ -102,12 +105,78 @@ end
     @test typeof(simulation.status) == IS.Simulation.RunStatus.Value
 end
 
-@testset "outputs serde: a fill_value above Int64 reads as Float64" begin
-    path = outputs_fixture_with("simulation") do raw
-        raw["models"][1]["datasets"][1]["fill_value"] = 100000000000000000000
+@testset "outputs serde: reading an integer outside the Int64 range is an error" begin
+    where_ = "model model: dataset FlowVariable__Compressor"
+    for value in (big(typemax(Int64)) + 1, big(typemin(Int64)) - 1)
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["fill_value"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: fill_value is $value, which is outside the Int64 range" IS.read_outputs_document(
+            path)
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["annotations"]["weight"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: annotation \"weight\" is $value, which is outside the Int64 range" IS.read_outputs_document(
+            path)
     end
-    dataset = _decode_file(path).models[1].datasets[1]
-    @test dataset.fill_value === 1.0e20
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["datasets"][1]["annotations"]["weight"] = typemax(Int64)
+        raw["models"][1]["datasets"][1]["annotations"]["floor"] = typemin(Int64)
+    end
+    dataset = first(IS.get_datasets(outputs_model(IS.read_outputs_document(path), "model")))
+    @test IS.get_annotations(dataset)["weight"] === typemax(Int64)
+    @test IS.get_annotations(dataset)["floor"] === typemin(Int64)
+end
+
+@testset "outputs serde: reading a float outside the Float64 range is an error" begin
+    where_ = "model model: dataset FlowVariable__Compressor"
+    for (value, text) in
+        ((parse(BigFloat, "1e400"), "1e+400"), (parse(BigFloat, "-1.8e308"), "-1.8e+308"))
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["fill_value"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: fill_value is $text, which is outside the Float64 range" IS.read_outputs_document(
+            path)
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["annotations"]["weight"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: annotation \"weight\" is $text, which is outside the Float64 range" IS.read_outputs_document(
+            path)
+    end
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["datasets"][1]["annotations"]["weight"] = floatmax(Float64)
+        raw["models"][1]["datasets"][1]["annotations"]["floor"] = -floatmax(Float64)
+    end
+    dataset = first(IS.get_datasets(outputs_model(IS.read_outputs_document(path), "model")))
+    @test IS.get_annotations(dataset)["weight"] === floatmax(Float64)
+    @test IS.get_annotations(dataset)["floor"] === -floatmax(Float64)
+end
+
+@testset "outputs serde: qualifiers and annotations keep their value types" begin
+    doc = IS.read_outputs_document(outputs_fixture("single"))
+    model = outputs_model(doc, "model")
+    annotations = Dict{String, IS.AnnotationValue}(
+        "container" => "variables",
+        "rank" => 2,
+        "weight" => 0.5,
+        "final" => true,
+    )
+    model.datasets[1] = _with(
+        model.datasets[1];
+        qualifiers = Dict("bound" => "upper"),
+        annotations = annotations,
+    )
+    back = first(
+        outputs_model(IS._decode_document(IS._encode_document(doc)), "model").datasets,
+    )
+    @test IS.get_qualifiers(back) == Dict("bound" => "upper")
+    for (key, value) in annotations
+        @test IS.get_annotations(back)[key] === value
+    end
 end
 
 @testset "outputs serde: attachments round trip" begin

@@ -34,7 +34,6 @@ One component type of a component axis.
 """
 struct ComponentAxisColumn
     component_type::String
-    has_ids::Bool
 end
 
 """
@@ -57,14 +56,33 @@ struct LabelAxis <: OutputAxis
 end
 
 """
-Description of one dataset of the HDF5 file. `component_type` is `""` when the dataset has
-no component.
+Axis with one row for each set of entities that has no id of its own. `subset` is `""` when
+the axis has no subset. The members of each row are stored in the `AggregateAxisData`.
+"""
+struct AggregateAxis <: OutputAxis
+    name::String
+    length::Int
+    subset::String
+end
+
+AggregateAxis(name::AbstractString, length::Int) = AggregateAxis(name, length, "")
+
+"""
+Value of a dataset annotation: a string, a number, or a boolean.
+"""
+const AnnotationValue = Union{String, Int64, Float64, Bool}
+
+"""
+Description of one dataset of the HDF5 file. `name` identifies the dataset in its model.
+`entry_type` names the producer's type for the values. `qualifiers` holds named constants
+that tell apart datasets of one entry type on the same rows. `annotations` holds facts that
+only the readers of one convention use.
 """
 struct OutputDataset
-    container::String
+    name::String
     entry_type::String
-    component_type::String
-    meta::String
+    qualifiers::Dict{String, String}
+    annotations::Dict{String, AnnotationValue}
     axes::Vector{String}
     dtype::String
     fill_value::Union{String, Float64, Int64, Bool}
@@ -258,6 +276,41 @@ Return the `systems` of the `OutputsDocument`.
 get_systems(doc::OutputsDocument) = doc.systems
 
 """
+Return the `schema_version` of the `OutputsDocument`.
+"""
+get_schema_version(doc::OutputsDocument) = doc.schema_version
+
+"""
+Return the `kind` of the `OutputsDocument`.
+"""
+get_kind(doc::OutputsDocument) = doc.kind
+
+"""
+Return the `ProducerInfo` of the `OutputsDocument`.
+"""
+get_producer(doc::OutputsDocument) = doc.producer
+
+"""
+Return the `created_at` of the `OutputsDocument`.
+"""
+get_created_at(doc::OutputsDocument) = doc.created_at
+
+"""
+Return the `package` of the `ProducerInfo`.
+"""
+get_package(producer::ProducerInfo) = producer.package
+
+"""
+Return the `version` of the `ProducerInfo`.
+"""
+get_version(producer::ProducerInfo) = producer.version
+
+"""
+Return the `runtime` of the `ProducerInfo`.
+"""
+get_runtime(producer::ProducerInfo) = producer.runtime
+
+"""
 Return the `name` of the `OutputsModel`.
 """
 get_name(model::OutputsModel) = model.name
@@ -299,6 +352,11 @@ Return the `attachments` of the `OutputsModel`.
 get_attachments(model::OutputsModel) = model.attachments
 
 """
+Return the `tables` of the `OutputsModel`.
+"""
+get_tables(model::OutputsModel) = model.tables
+
+"""
 Return the `name` of the `OutputAttachment`.
 """
 get_name(attachment::OutputAttachment) = attachment.name
@@ -314,9 +372,9 @@ Return the `format_version` of the `OutputAttachment`.
 get_format_version(attachment::OutputAttachment) = attachment.format_version
 
 """
-Return the `container` of the `OutputDataset`.
+Return the `name` of the `OutputDataset`.
 """
-get_container(dataset::OutputDataset) = dataset.container
+get_name(dataset::OutputDataset) = dataset.name
 
 """
 Return the `entry_type` of the `OutputDataset`.
@@ -324,14 +382,14 @@ Return the `entry_type` of the `OutputDataset`.
 get_entry_type(dataset::OutputDataset) = dataset.entry_type
 
 """
-Return the `component_type` of the `OutputDataset`.
+Return the `qualifiers` of the `OutputDataset`.
 """
-get_component_type(dataset::OutputDataset) = dataset.component_type
+get_qualifiers(dataset::OutputDataset) = dataset.qualifiers
 
 """
-Return the `meta` of the `OutputDataset`.
+Return the `annotations` of the `OutputDataset`.
 """
-get_meta(dataset::OutputDataset) = dataset.meta
+get_annotations(dataset::OutputDataset) = dataset.annotations
 
 """
 Return the quantity kind of the `OutputDataset`.
@@ -354,6 +412,21 @@ Return the `chunks` of the `OutputDataset`.
 get_chunks(dataset::OutputDataset) = dataset.chunks
 
 """
+Return the `dtype` of the `OutputDataset`.
+"""
+get_dtype(dataset::OutputDataset) = dataset.dtype
+
+"""
+Return the `fill_value` of the `OutputDataset`.
+"""
+get_fill_value(dataset::OutputDataset) = dataset.fill_value
+
+"""
+Return the `filters` of the `OutputDataset`.
+"""
+get_filters(dataset::OutputDataset) = dataset.filters
+
+"""
 Return the `columns` of the `ComponentAxis`.
 """
 get_columns(axis::ComponentAxis) = axis.columns
@@ -362,11 +435,6 @@ get_columns(axis::ComponentAxis) = axis.columns
 Return the `component_type` of the `ComponentAxisColumn`.
 """
 get_component_type(column::ComponentAxisColumn) = column.component_type
-
-"""
-Return the `has_ids` of the `ComponentAxisColumn`.
-"""
-get_has_ids(column::ComponentAxisColumn) = column.has_ids
 
 """
 Return the `name` of the `OutputTable`.
@@ -387,3 +455,8 @@ get_columns(table::OutputTable) = table.columns
 Return the `name` of the `OutputColumn`.
 """
 get_name(column::OutputColumn) = column.name
+
+"""
+Return the `dtype` of the `OutputColumn`.
+"""
+get_dtype(column::OutputColumn) = column.dtype

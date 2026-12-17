@@ -49,8 +49,7 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "Compressor",
-              "has_ids": true
+              "component_type": "Compressor"
             }
           ],
           "length": 76,
@@ -60,12 +59,10 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "CompressorReserve",
-              "has_ids": true
+              "component_type": "CompressorReserve"
             },
             {
-              "component_type": "Compressor",
-              "has_ids": true
+              "component_type": "Compressor"
             }
           ],
           "length": 152,
@@ -74,10 +71,8 @@
       ],
       "datasets": [
         {
-          "container": "variables",
+          "name": "FlowVariable__Compressor",
           "entry_type": "FlowVariable",
-          "component_type": "Compressor",
-          "meta": "",
           "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
@@ -99,13 +94,14 @@
               "deflate:3"
             ]
           },
-          "path": "/Plan/datasets/FlowVariable__Compressor"
+          "path": "/Plan/datasets/FlowVariable__Compressor",
+          "annotations": {
+            "container": "variables"
+          }
         },
         {
-          "container": "variables",
+          "name": "RunVariable__Compressor",
           "entry_type": "RunVariable",
-          "component_type": "Compressor",
-          "meta": "",
           "quantity_kind": "Dimensionless",
           "units": "1",
           "unit_system": "NATURAL_UNITS",
@@ -127,13 +123,14 @@
               "deflate:3"
             ]
           },
-          "path": "/Plan/datasets/RunVariable__Compressor"
+          "path": "/Plan/datasets/RunVariable__Compressor",
+          "annotations": {
+            "container": "variables"
+          }
         },
         {
-          "container": "variables",
+          "name": "CompressorReserveVariable__CompressorReserve__Reserve_Up",
           "entry_type": "CompressorReserveVariable",
-          "component_type": "CompressorReserve",
-          "meta": "Reserve_Up",
           "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
@@ -155,13 +152,14 @@
               "deflate:3"
             ]
           },
-          "path": "/Plan/datasets/CompressorReserveVariable__CompressorReserve__Reserve_Up"
+          "path": "/Plan/datasets/CompressorReserveVariable__CompressorReserve__Reserve_Up",
+          "annotations": {
+            "container": "variables"
+          }
         },
         {
-          "container": "expressions",
+          "name": "CompressionCostExpression__Compressor",
           "entry_type": "CompressionCostExpression",
-          "component_type": "Compressor",
-          "meta": "",
           "quantity_kind": "Money",
           "units": "USD",
           "unit_system": "NATURAL_UNITS",
@@ -183,7 +181,10 @@
               "deflate:3"
             ]
           },
-          "path": "/Plan/datasets/CompressionCostExpression__Compressor"
+          "path": "/Plan/datasets/CompressionCostExpression__Compressor",
+          "annotations": {
+            "container": "expressions"
+          }
         }
       ],
       "tables": [
@@ -246,8 +247,7 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "Compressor",
-              "has_ids": true
+              "component_type": "Compressor"
             }
           ],
           "length": 76,
@@ -257,20 +257,23 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "Junction",
-              "has_ids": true
+              "component_type": "Junction"
             }
           ],
           "length": 73,
           "group": "/Operate/axes/Junction"
+        },
+        {
+          "kind": "aggregate",
+          "name": "pipe_groups",
+          "length": 1,
+          "group": "/Operate/axes/pipe_groups"
         }
       ],
       "datasets": [
         {
-          "container": "variables",
+          "name": "FlowVariable__Compressor",
           "entry_type": "FlowVariable",
-          "component_type": "Compressor",
-          "meta": "",
           "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
@@ -292,13 +295,43 @@
               "deflate:3"
             ]
           },
-          "path": "/Operate/datasets/FlowVariable__Compressor"
+          "path": "/Operate/datasets/FlowVariable__Compressor",
+          "annotations": {
+            "container": "variables"
+          }
         },
         {
-          "container": "duals",
+          "name": "FlowVariable__pipe_groups",
+          "entry_type": "FlowVariable",
+          "quantity_kind": "MassFlowRate",
+          "units": "pu",
+          "unit_system": "SYSTEM_BASE",
+          "axes": [
+            "execution",
+            "pipe_groups",
+            "horizon"
+          ],
+          "dtype": "f64",
+          "fill_value": "NaN",
+          "layout": {
+            "chunks": [
+              1,
+              1,
+              12
+            ],
+            "filters": [
+              "shuffle",
+              "deflate:3"
+            ]
+          },
+          "path": "/Operate/datasets/FlowVariable__pipe_groups",
+          "annotations": {
+            "container": "variables"
+          }
+        },
+        {
+          "name": "JunctionBalanceConstraint__Junction",
           "entry_type": "JunctionBalanceConstraint",
-          "component_type": "Junction",
-          "meta": "",
           "quantity_kind": "CostPerEnergy",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
@@ -320,7 +353,10 @@
               "deflate:3"
             ]
           },
-          "path": "/Operate/datasets/JunctionBalanceConstraint__Junction"
+          "path": "/Operate/datasets/JunctionBalanceConstraint__Junction",
+          "annotations": {
+            "container": "duals"
+          }
         }
       ],
       "tables": [
@@ -376,8 +412,7 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "Compressor",
-              "has_ids": true
+              "component_type": "Compressor"
             }
           ],
           "length": 76,
@@ -386,10 +421,8 @@
       ],
       "datasets": [
         {
-          "container": "variables",
+          "name": "FlowVariable__Compressor",
           "entry_type": "FlowVariable",
-          "component_type": "Compressor",
-          "meta": "",
           "quantity_kind": "MassFlowRate",
           "units": "pu",
           "unit_system": "SYSTEM_BASE",
@@ -409,7 +442,10 @@
               "deflate:3"
             ]
           },
-          "path": "/Emulate/datasets/FlowVariable__Compressor"
+          "path": "/Emulate/datasets/FlowVariable__Compressor",
+          "annotations": {
+            "container": "variables"
+          }
         }
       ],
       "tables": [

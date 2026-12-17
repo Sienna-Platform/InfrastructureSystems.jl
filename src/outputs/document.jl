@@ -46,34 +46,45 @@ function _lookup_axis(
     return by_name[name]
 end
 
-function _find_dataset(model::OutputsModel, key::Tuple)
-    i = findfirst(dataset -> dataset_key(dataset) == key, model.datasets)
+function _find_dataset(model::OutputsModel, name::AbstractString)
+    i = findfirst(dataset -> dataset.name == name, model.datasets)
     if isnothing(i)
-        throw(ArgumentError("model $(model.name): no dataset $key"))
+        throw(ArgumentError("model $(model.name): no dataset $name"))
     end
     return model.datasets[i]
 end
 
+_axes_by_name(model::OutputsModel) =
+    Dict{String, OutputAxis}(axis_name(axis) => axis for axis in model.axes)
+
 # The axes of the dataset in storage order, as the document `axes` list them.
-function _dataset_axes(model::OutputsModel, dataset::OutputDataset)
-    by_name = Dict{String, OutputAxis}(axis_name(axis) => axis for axis in model.axes)
+_dataset_axes(model::OutputsModel, dataset::OutputDataset) =
+    _dataset_axes(_axes_by_name(model), model, dataset)
+
+function _dataset_axes(
+    by_name::Dict{String, OutputAxis},
+    model::OutputsModel,
+    dataset::OutputDataset,
+)
     return OutputAxis[_lookup_axis(by_name, model, name) for name in dataset.axes]
 end
 
 """
 $(TYPEDSIGNATURES)
 
-Return the dataset of `model` with the key `(entry_type, component_type, meta)`. Throw
-`ArgumentError` when the model has no such dataset.
+Return the dataset of `model` with the name `name`. Throw `ArgumentError` when the model has
+no such dataset. See also [`has_dataset`](@ref).
 """
-function get_dataset(
-    model::OutputsModel,
-    entry_type::AbstractString,
-    component_type::AbstractString,
-    meta::AbstractString,
-)
-    return _find_dataset(model, (String(entry_type), String(component_type), String(meta)))
-end
+get_dataset(model::OutputsModel, name::AbstractString) = _find_dataset(model, name)
+
+"""
+$(TYPEDSIGNATURES)
+
+Return `true` when `model` has a dataset with the name `name`. See also
+[`get_dataset`](@ref).
+"""
+has_dataset(model::OutputsModel, name::AbstractString) =
+    any(dataset -> dataset.name == name, model.datasets)
 
 """
 $(TYPEDSIGNATURES)
@@ -84,11 +95,56 @@ Return the `OutputAxis` objects of `dataset` in storage order, the order of the 
 get_dataset_axes(model::OutputsModel, dataset::OutputDataset) =
     _dataset_axes(model, dataset)
 
+"""
+$(TYPEDSIGNATURES)
+
+Return the column types of each component axis of `dataset`, in the order of the dataset
+axes. Each inner vector holds the `component_type` of each column of one axis. See also
+[`axis_signature`](@ref).
+"""
+function component_column_types(model::OutputsModel, dataset::OutputDataset)
+    types = Vector{String}[]
+    for axis in _dataset_axes(model, dataset)
+        _push_column_types!(types, axis)
+    end
+    return types
+end
+
+_push_column_types!(::Vector{Vector{String}}, ::OutputAxis) = nothing
+
+function _push_column_types!(types::Vector{Vector{String}}, axis::ComponentAxis)
+    push!(types, _column_types(axis))
+    return
+end
+
+_column_types(axis::ComponentAxis) =
+    String[column.component_type for column in axis.columns]
+
+"""
+$(TYPEDSIGNATURES)
+
+Return what each axis of `dataset` describes, in the order of the dataset axes: `"time"`,
+`"execution"`, or `"horizon"`; `"component:"` and the column types joined with `,`;
+`"label:"` and the axis name; `"aggregate:"` and the aggregate name without the subset.
+Datasets of one model with the same entry type, qualifiers, and axis signature must not
+share a row (see [`validate_document`](@ref)). See also
+[`component_column_types`](@ref).
+"""
+axis_signature(model::OutputsModel, dataset::OutputDataset) =
+    _axis_signature(_dataset_axes(model, dataset))
+
+_axis_signature(axes::Vector{OutputAxis}) = String[_signature_part(axis) for axis in axes]
+
+_signature_part(axis::Union{TimeAxis, ExecutionAxis, HorizonAxis}) = axis_name(axis)
+_signature_part(axis::ComponentAxis) = string("component:", join(_column_types(axis), ","))
+_signature_part(axis::LabelAxis) = string("label:", axis.name)
+_signature_part(axis::AggregateAxis) = string("aggregate:", axis.name)
+
 # Size of the dataset in Julia order: the reverse of the document `axes`.
 _dataset_dims(axes::Vector{OutputAxis}) = reverse(Int[axis_length(axis) for axis in axes])
 
 function _find_table(doc::OutputsDocument, model_name::AbstractString, name::AbstractString)
-    tables = _find_model(doc, model_name).tables
+    tables = get_tables(_find_model(doc, model_name))
     i = findfirst(table -> table.name == name, tables)
     if isnothing(i)
         throw(ArgumentError("model $model_name: no table $name"))
@@ -98,14 +154,14 @@ end
 
 function _check_values_size(
     model_name::AbstractString,
-    key,
+    dataset_name::AbstractString,
     values::AbstractArray,
     expected::Tuple,
 )
     if size(values) != expected
         throw(
             ArgumentError(
-                "model $model_name: dataset $key values have size $(size(values)), expected $expected",
+                "model $model_name: dataset $dataset_name values have size $(size(values)), expected $expected",
             ),
         )
     end
@@ -123,35 +179,12 @@ _has_simulation(::Simulation.NoSimulation) = false
 """
 Return the `Simulation.SimulationParams` of the document. Throw an error when absent.
 """
-get_simulation(doc::OutputsDocument) = _get_simulation(doc.simulation, doc.kind)
+get_simulation(doc::OutputsDocument) = _get_simulation(doc.simulation, get_kind(doc))
 
 _get_simulation(simulation::Simulation.SimulationParams, ::String) = simulation
 
 function _get_simulation(::Simulation.NoSimulation, kind::String)
     error("outputs document of kind $kind has no simulation parameters")
-end
-
-"""
-Return the dataset name `EntryType__ComponentType[__meta]`. A dataset without a component
-type is named `EntryType[__meta]`.
-"""
-function dataset_name(dataset::OutputDataset)
-    return dataset_name(dataset_key(dataset)...)
-end
-
-function dataset_name(
-    entry_type::AbstractString,
-    component_type::AbstractString,
-    meta::AbstractString,
-)
-    parts = String[entry_type]
-    if !isempty(component_type)
-        push!(parts, component_type)
-    end
-    if !isempty(meta)
-        push!(parts, meta)
-    end
-    return join(parts, "__")
 end
 
 """
@@ -191,12 +224,12 @@ Return the document `doc` with `status` (and optionally `created_at`) replaced.
 function with_status(
     doc::OutputsDocument,
     status::Simulation.RunStatus.Value;
-    created_at::TimeZones.ZonedDateTime = doc.created_at,
+    created_at::TimeZones.ZonedDateTime = get_created_at(doc),
 )
     return OutputsDocument(
-        doc.schema_version,
-        doc.kind,
-        doc.producer,
+        get_schema_version(doc),
+        get_kind(doc),
+        get_producer(doc),
         created_at,
         status,
         doc.systems,
@@ -226,13 +259,6 @@ function output_units(
 end
 
 """
-Return the dataset key `(entry_type, component_type, meta)` of the dataset. The component type is `""` when
-the dataset has none.
-"""
-dataset_key(dataset::OutputDataset) =
-    (dataset.entry_type, dataset.component_type, dataset.meta)
-
-"""
 Return the HDF5 group of the axis: `/<model name>/axes/<axis name>`.
 """
 axis_group(model_name::AbstractString, axis::OutputAxis) =
@@ -242,7 +268,7 @@ axis_group(model_name::AbstractString, axis::OutputAxis) =
 Return the HDF5 path of the dataset: `/<model name>/datasets/<dataset name>`.
 """
 dataset_path(model_name::AbstractString, dataset::OutputDataset) =
-    "/$model_name/datasets/$(dataset_name(dataset))"
+    "/$model_name/datasets/$(dataset.name)"
 
 """
 Return the HDF5 group of the table: `/<model name>/tables/<table name>`.

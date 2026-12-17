@@ -5,12 +5,11 @@ function _written_single_dir(vals = rand(48, 76, 7))
     dir = mktempdir()
     IS.write_outputs(dir, m; axis_data = simulation_axis_data(m),
         systems = _bundle_systems(m),
-        values = Dict(("model", _KEY...) => vals,
-            ("model", "RunVariable", "Compressor", "") => rand(48, 76, 7),
-            ("model", "CompressorReserveVariable", "CompressorReserve", "Reserve_Up") =>
+        values = Dict(("model", _NAME) => vals,
+            ("model", "RunVariable__Compressor") => rand(48, 76, 7),
+            ("model", "CompressorReserveVariable__CompressorReserve__Reserve_Up") =>
                 rand(48, 152, 7),
-            ("model", "CompressionCostExpression", "Compressor", "") =>
-                rand(48, 76, 7)),
+            ("model", "CompressionCostExpression__Compressor") => rand(48, 76, 7)),
         tables = Dict(
             ("model", "optimizer_stats") => (
                 execution = collect(Int64, 1:7), objective_value = rand(7),
@@ -31,21 +30,18 @@ end
     @test IS.get_status(IS.get_document(a)) ==
           IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     @test IS.list_models(a) == ["model"]
-    @test _KEY in IS.list_datasets(a, "model")
+    @test _NAME in IS.list_datasets(a, "model")
     @test IS.list_tables(a, "model") == ["optimizer_stats"]
-    arr, axes = IS.read_dataset(a, "model", "FlowVariable", "Compressor")
+    arr, axes = IS.read_dataset(a, "model", _NAME)
     @test arr == vals
     @test axes == ["horizon", "Compressor", "execution"]
-    part, paxes = IS.read_dataset(a, "model", "FlowVariable", "Compressor";
-        execution = 2:3)
+    part, paxes = IS.read_dataset(a, "model", _NAME; execution = 2:3)
     @test part == vals[:, :, 2:3]
     @test paxes == axes
-    one, oaxes = IS.read_dataset(a, "model", "FlowVariable", "Compressor";
-        execution = 4)
+    one, oaxes = IS.read_dataset(a, "model", _NAME; execution = 4)
     @test one == vals[:, :, 4]
     @test oaxes == ["horizon", "Compressor"]
-    @test_throws ArgumentError IS.read_dataset(a, "model", "FlowVariable",
-        "Compressor"; execution = 8)
+    @test_throws ArgumentError IS.read_dataset(a, "model", _NAME; execution = 8)
     ad = IS.read_axis_data(a, "model", "Compressor")
     @test size(IS.get_labels(ad)) == (1, 76)
     @test size(IS.get_ids(ad)) == (1, 76)
@@ -59,6 +55,31 @@ end
     @test length(tbl.objective_value) == 7
 end
 
+@testset "outputs: write and read a dataset by name" begin
+    m = _single_meta()
+    dir = mktempdir()
+    vals = rand(48, 76, 7)
+    IS.write_outputs(dir, m; axis_data = simulation_axis_data(m),
+        values = merge(_all_values(m), Dict(("model", "FlowVariable__Compressor") => vals)),
+        tables = _all_tables(m), systems = _bundle_systems(m))
+    reader = IS.open_outputs_reader(dir)
+    arr, axis_names = IS.read_dataset(reader, "model", "FlowVariable__Compressor")
+    @test arr == vals
+    @test axis_names == ["horizon", "Compressor", "execution"]
+    one, one_axes =
+        IS.read_dataset(Float64, reader, "model", "FlowVariable__Compressor"; execution = 2)
+    @test one == vals[:, :, 2]
+    @test one_axes == ["horizon", "Compressor"]
+    @test IS.list_datasets(reader, "model") == [
+        "FlowVariable__Compressor",
+        "RunVariable__Compressor",
+        "CompressorReserveVariable__CompressorReserve__Reserve_Up",
+        "CompressionCostExpression__Compressor",
+    ]
+    @test_throws r"model model: no dataset FlowVariable" IS.read_dataset(
+        reader, "model", "FlowVariable")
+end
+
 @testset "outputs reader: get_model gives the model by name" begin
     dir = _written_single_dir()
     a = IS.open_outputs_reader(dir)
@@ -66,35 +87,32 @@ end
     @test_throws "model nope is not in the artifact at $dir" IS.get_model(a, "nope")
 end
 
-@testset "outputs reader: get_dataset gives the dataset by its key" begin
+@testset "outputs reader: get_dataset and has_dataset find the dataset by its name" begin
     model = IS.get_model(IS.open_outputs_reader(_written_single_dir()), "model")
-    d = IS.get_dataset(
-        model,
-        "CompressorReserveVariable",
-        "CompressorReserve",
-        "Reserve_Up",
-    )
-    @test IS.dataset_key(d) ==
-          ("CompressorReserveVariable", "CompressorReserve", "Reserve_Up")
-    @test_throws ArgumentError IS.get_dataset(model, "FlowVariable", "Compressor", "x")
+    name = "CompressorReserveVariable__CompressorReserve__Reserve_Up"
+    @test IS.has_dataset(model, name)
+    @test IS.get_entry_type(IS.get_dataset(model, name)) == "CompressorReserveVariable"
+    @test !IS.has_dataset(model, "CompressorReserveVariable")
+    @test_throws ArgumentError IS.get_dataset(model, "CompressorReserveVariable")
+    @test_throws "model model: no dataset CompressorReserveVariable" IS.get_dataset(
+        model, "CompressorReserveVariable")
 end
 
 @testset "outputs reader: get_dataset_axes gives the axes in storage order" begin
     a = IS.open_outputs_reader(_written_single_dir())
     model = IS.get_model(a, "model")
-    d = IS.get_dataset(model, _KEY...)
+    d = IS.get_dataset(model, _NAME)
     axes = IS.get_dataset_axes(model, d)
     @test axes == [IS.get_axis(a, "model", n) for n in IS.get_axis_names(d)]
-    _, names = IS.read_dataset(a, "model", "FlowVariable", "Compressor")
+    _, names = IS.read_dataset(a, "model", _NAME)
     @test reverse(IS.axis_name.(axes)) == names
 end
 
 @testset "outputs reader: missing things" begin
     a = IS.open_outputs_reader(_written_single_dir())
-    @test_throws ArgumentError IS.read_dataset(a, "model", "Nope", "Compressor")
-    @test_throws r"model.*Nope" IS.read_dataset(a, "model", "Nope", "Compressor")
-    @test_throws ArgumentError IS.read_dataset(a, "ZZ", "FlowVariable",
-        "Compressor")
+    @test_throws ArgumentError IS.read_dataset(a, "model", "Nope")
+    @test_throws r"model.*Nope" IS.read_dataset(a, "model", "Nope")
+    @test_throws ArgumentError IS.read_dataset(a, "ZZ", _NAME)
     @test_throws ArgumentError IS.read_table(a, "model", "nope")
     @test_throws ArgumentError IS.get_axis(a, "model", "nope")
     @test_throws ArgumentError IS.list_datasets(a, "ZZ")
@@ -110,10 +128,10 @@ end
 function _with_extras(m::IS.OutputsDocument)
     e = outputs_model(m, "model")
     ds = IS.OutputDataset(
-        "variables",
+        "CompressorStatus__Compressor",
         "CompressorStatus",
-        "Compressor",
-        "",
+        Dict{String, String}(),
+        Dict{String, IS.AnnotationValue}("container" => "variables"),
         ["execution", "Compressor", "horizon"],
         "bool",
         false,
@@ -140,11 +158,11 @@ end
     IS.write_outputs(dir, m; axis_data = simulation_axis_data(m),
         systems = _bundle_systems(m),
         values = merge(_all_values(m),
-            Dict(("model", "CompressorStatus", "Compressor", "") => flags)),
+            Dict(("model", "CompressorStatus__Compressor") => flags)),
         tables = merge(_all_tables(m),
             Dict(("model", "notes") => (execution = Int64[1, 2, 3], note = notes))))
     a = IS.open_outputs_reader(dir)
-    arr, _ = IS.read_dataset(a, "model", "CompressorStatus", "Compressor")
+    arr, _ = IS.read_dataset(a, "model", "CompressorStatus__Compressor")
     @test eltype(arr) == Bool
     @test arr == flags
     t = IS.read_table(a, "model", "notes")
@@ -188,17 +206,17 @@ end
         HDF5.delete_object(f, path)
         f[path] = rand(48, 75, 7)
     end
-    @test_throws ArgumentError IS.read_dataset(a, "model", "RunVariable", "Compressor")
-    @test_throws "stored with size (48, 75, 7)" IS.read_dataset(
-        a, "model", "RunVariable", "Compressor")
+    @test_throws ArgumentError IS.read_dataset(a, "model", "RunVariable__Compressor")
+    @test_throws "dataset RunVariable__Compressor is stored with size (48, 75, 7)" IS.read_dataset(
+        a, "model", "RunVariable__Compressor")
     HDF5.h5open(joinpath(dir, "outputs.h5"), "r+") do f
         HDF5.delete_object(f, path)
         f[path] = rand(Float32, 48, 76, 7)
     end
     @test_throws "stored as Float32" IS.read_dataset(
-        a, "model", "RunVariable", "Compressor")
+        a, "model", "RunVariable__Compressor")
     # the other datasets still read
-    arr, _ = IS.read_dataset(a, "model", "FlowVariable", "Compressor")
+    arr, _ = IS.read_dataset(a, "model", _NAME)
     @test size(arr) == (48, 76, 7)
 end
 
@@ -229,7 +247,7 @@ end
           "/model/attachments/factors"
     @test_throws HDF5.API.H5Error IS.open_attachment(_write_into, a, "model", "factors")
     # The datasets still read the same with an attachment present.
-    @test size(first(IS.read_dataset(a, "model", "FlowVariable", "Compressor"))) ==
+    @test size(first(IS.read_dataset(a, "model", _NAME))) ==
           (48, 76, 7)
 end
 

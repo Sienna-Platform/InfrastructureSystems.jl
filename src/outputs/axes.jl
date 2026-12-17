@@ -23,6 +23,13 @@ axis_name(::ExecutionAxis) = axis_name(ExecutionAxis)
 axis_name(::HorizonAxis) = axis_name(HorizonAxis)
 axis_name(axis::LabelAxis) = axis.name
 
+function axis_name(axis::AggregateAxis)
+    if isempty(axis.subset)
+        return axis.name
+    end
+    return string(axis.name, "__", axis.subset)
+end
+
 function axis_name(axis::ComponentAxis)
     name = join((column.component_type for column in axis.columns), "__")
     if isempty(axis.subset)
@@ -39,6 +46,7 @@ axis_length(axis::ExecutionAxis) = axis.count
 axis_length(axis::HorizonAxis) = axis.horizon_count
 axis_length(axis::ComponentAxis) = axis.length
 axis_length(axis::LabelAxis) = length(axis.labels)
+axis_length(axis::AggregateAxis) = axis.length
 
 """
 Return the timestamps of the axis.
@@ -65,20 +73,84 @@ shrinks_first(::TimeAxis) = true
 shrinks_first(::HorizonAxis) = true
 
 """
-Return `true` when the axis needs `AxisData` from the producer.
+Return `true` when the axis needs `AxisData` or `AggregateAxisData` from the producer.
 """
 takes_axis_data(::OutputAxis) = false
 takes_axis_data(::ComponentAxis) = true
+takes_axis_data(::AggregateAxis) = true
 
-_component_columns(::OutputAxis) = ComponentAxisColumn[]
-_component_columns(axis::ComponentAxis) = axis.columns
+# Component and aggregate rows are entities; only they tell apart the rows of two datasets
+# with the same entry type, qualifiers, and axis signature.
+_is_entity_axis(::OutputAxis) = false
+_is_entity_axis(::ComponentAxis) = true
+_is_entity_axis(::AggregateAxis) = true
+
+function _entity_axes(
+    by_name::Dict{String, OutputAxis},
+    model::OutputsModel,
+    dataset::OutputDataset,
+)
+    return filter(_is_entity_axis, _dataset_axes(by_name, model, dataset))
+end
+
+# The indices of the datasets of `model` that share an entry type, qualifiers, and axis
+# signature, one vector per group of two or more, in document order.
+function _same_entry_type_groups(model::OutputsModel, by_name::Dict{String, OutputAxis})
+    groups = Dict{Tuple{String, Dict{String, String}, Vector{String}}, Vector{Int}}()
+    for (i, dataset) in enumerate(model.datasets)
+        signature = _axis_signature(_dataset_axes(by_name, model, dataset))
+        push!(
+            get!(Vector{Int}, groups, (dataset.entry_type, dataset.qualifiers, signature)),
+            i,
+        )
+    end
+    return sort!([group for group in values(groups) if length(group) > 1]; by = first)
+end
+
+function _same_entry_type_prefix(model::OutputsModel, a::OutputDataset, b::OutputDataset)
+    return "model $(model.name): datasets $(a.name) and $(b.name) of entry type $(a.entry_type) have the same qualifiers and axis signature"
+end
+
+# The same-entry-type rule without axis data: two datasets of one group share every row when
+# they use the same axis at every component or aggregate position, unless one of those axes
+# has no rows. With no such position, nothing tells their rows apart.
+function _check_same_entry_type(model::OutputsModel)
+    by_name = _axes_by_name(model)
+    for group in _same_entry_type_groups(model, by_name)
+        first_with = Dict{Vector{String}, Int}()
+        for i in group
+            entity_axes = _entity_axes(by_name, model, model.datasets[i])
+            if any(axis -> iszero(axis_length(axis)), entity_axes)
+                continue
+            end
+            names = String[axis_name(axis) for axis in entity_axes]
+            if haskey(first_with, names)
+                prefix = _same_entry_type_prefix(
+                    model, model.datasets[first_with[names]], model.datasets[i])
+                if isempty(names)
+                    throw(
+                        ArgumentError(
+                            "$prefix and no component or aggregate axis, so a reader cannot tell them apart",
+                        ),
+                    )
+                end
+                throw(
+                    ArgumentError(
+                        "$prefix and the same component and aggregate axes ($(join(names, ", "))), so they share every row",
+                    ),
+                )
+            end
+            first_with[names] = i
+        end
+    end
+    return
+end
 
 _parse_fill(::Type{T}, v::String) where {T <: AbstractFloat} = parse(T, v)
 _parse_fill(::Type{T}, v::Real) where {T <: Real} = T(v)
 
 function _check_dataset(model_name::String, model::OutputsModel, dataset::OutputDataset)
-    key = dataset_key(dataset)
-    where_ = "model $model_name: dataset $key"
+    where_ = "model $model_name: dataset $(dataset.name)"
     for name in dataset.axes
         if !_has_axis(model, name)
             throw(
@@ -102,22 +174,6 @@ function _check_dataset(model_name::String, model::OutputsModel, dataset::Output
             throw(
                 ArgumentError(
                     "$where_ has chunk $chunk on axis \"$name\", which is more than the axis length $n",
-                ),
-            )
-        end
-    end
-    columns = [_component_columns(_find_axis(model, name)) for name in dataset.axes]
-    filter!(!isempty, columns)
-    if isempty(columns)
-        if !isempty(dataset.component_type)
-            throw(ArgumentError("$where_: component_type without a component axis"))
-        end
-    else
-        expected_type = first(first(columns)).component_type
-        if dataset.component_type != expected_type
-            throw(
-                ArgumentError(
-                    "$where_: component_type \"$(dataset.component_type)\" differs from the component axis type \"$expected_type\"",
                 ),
             )
         end
@@ -176,29 +232,23 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
         (axis_name(axis) for axis in model.axes),
     )
     _check_realized_values(model_name, model)
-    paths = Dict{String, Tuple{String, String, String}}()
     for dataset in model.datasets
-        key = dataset_key(dataset)
         _check_dataset(model_name, model, dataset)
-        path = dataset_path(model_name, dataset)
-        if haskey(paths, path)
-            throw(
-                ArgumentError(
-                    "model $model_name: datasets $(paths[path]) and $key resolve to the same path \"$path\"",
-                ),
-            )
-        end
-        paths[path] = key
     end
     _check_unique(
+        "model $model_name: duplicate dataset name",
+        (dataset.name for dataset in model.datasets),
+    )
+    _check_same_entry_type(model)
+    _check_unique(
         "model $model_name: duplicate table name",
-        (table.name for table in model.tables),
+        (table.name for table in get_tables(model)),
     )
     _check_unique(
         "model $model_name: duplicate attachment name",
         (attachment.name for attachment in model.attachments),
     )
-    for table in model.tables
+    for table in get_tables(model)
         _check_unique(
             "model $model_name: table $(table.name) has a duplicate column name",
             (column.name for column in table.columns),
@@ -224,7 +274,13 @@ throws a `SchemaValidationError` of the OpenAPI runtime for a value that breaks 
 rule. It throws `ArgumentError` for a value that has no schema form, such as a duration that
 is not a whole number of minutes. Then apply the cross-reference rules that the schema cannot
 express, which throw an `ArgumentError` that names the model and the offending axis name or
-dataset key. Return `nothing`.
+dataset name. Return `nothing`.
+
+One rule is the same-entry-type rule: datasets of one model with the same entry type,
+qualifiers, and [`axis_signature`](@ref) must not share a row. Without axis data, two such
+datasets fail when they have no component or aggregate axis, or when they use the same axis
+at every component or aggregate position and none of those axes has length 0.
+[`open_outputs_writer`](@ref) and [`validate_components`](@ref) compare the rows.
 """
 function validate_document(doc::OutputsDocument)
     _encode_document(doc)
@@ -270,17 +326,32 @@ function validate_document(doc::OutputsDocument)
     return
 end
 
+const _MAX_LISTED_LABELS = 10
+
+function _label_list(labels::Vector{String})
+    if isempty(labels)
+        return "none"
+    end
+    shown = join(repr.(first(labels, _MAX_LISTED_LABELS)), ", ")
+    if length(labels) > _MAX_LISTED_LABELS
+        return "$shown, and $(length(labels) - _MAX_LISTED_LABELS) more"
+    end
+    return shown
+end
+
 """
 Resolve `labels` to the ids and names of components of type `U` in `sys`. Return `(ids,
-names)`: `ids` is a `Vector{Int}` with one id per label. `ids` is empty only when components of type
-`U` have no ids. A label that matches no component of type `U` is an error: the domain method
-must throw and name the label. `names` is a `Vector{String}`. A domain package adds methods
-for its system type.
+names)`: `ids` is a `Vector{Int}` with one id per label, never an empty vector for a
+non-empty `labels`. `names` is a `Vector{String}`. A label that matches no component of type
+`U` is an error: the domain method must throw and name the label. A type whose rows are not
+entities has no method. A domain package adds methods for its system type and the entity
+types it resolves. Without a method for `U`, throw an `ArgumentError` that names `U`, the
+system type, and the first labels.
 """
 function resolve_ids_and_names(sys, ::Type{U}, labels::Vector{String}) where {U}
     throw(
         ArgumentError(
-            "resolve_ids_and_names is not implemented for system type $(typeof(sys)).",
+            "entity type $U has no id resolution in a system of type $(typeof(sys)): no resolve_ids_and_names method takes $U; labels: $(_label_list(labels))",
         ),
     )
 end

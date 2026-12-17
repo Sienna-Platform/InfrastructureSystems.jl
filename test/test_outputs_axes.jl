@@ -1,6 +1,6 @@
 # Tests `src/outputs/axes.jl`
 
-_column(t) = IS.ComponentAxisColumn(t, true)
+_column(t) = IS.ComponentAxisColumn(t)
 
 @testset "axis names derive from content" begin
     @test IS.axis_name(IS.ComponentAxis([_column("Compressor")], 76)) ==
@@ -82,19 +82,8 @@ end
     is_cases = [
         ("axis ref", m -> push!(first_ds(m).axes, "Nope")),
         ("chunk rank", m -> push!(first_ds(m).chunks, 1)),
-        ("duplicate tuple", m -> push!(outputs_model(m, "Plan").datasets, first_ds(m))),
+        ("duplicate name", m -> push!(outputs_model(m, "Plan").datasets, first_ds(m))),
         ("execution_order", m -> push!(IS.get_simulation(m).execution_order, "XX")),
-        (
-            "component_type without component axis",
-            m -> set_first_ds!(
-                m,
-                _with(first_ds(m); axes = ["execution"], chunks = [1]),
-            ),
-        ),
-        (
-            "component_type differs from axis",
-            m -> set_first_ds!(m, _with(first_ds(m); component_type = "Other")),
-        ),
     ]
     for (label, mutate!) in is_cases
         m = base()
@@ -120,9 +109,9 @@ end
             r"/axes: contains",
         ),
         (
-            "meta with double underscore",
-            m -> set_first_ds!(m, _with(first_ds(m); meta = "a__b")),
-            r"/meta: not",
+            "dataset name that is not a path segment",
+            m -> set_first_ds!(m, _with(first_ds(m); name = "..")),
+            r"/name: pattern",
         ),
         (
             "entry_type not a type name",
@@ -147,16 +136,6 @@ end
             expect_schema_invalid(m, rx)
         end
     end
-    # Enum fields cannot hold another value in Julia: the JSON reader rejects them.
-    for (label, value) in (("missing container", ""), ("bad container", "x"))
-        @testset "$label" begin
-            path = outputs_fixture_with("simulation") do raw
-                raw["models"][1]["datasets"][1]["container"] = value
-            end
-            expect_schema_invalid(path, r"/container: enum")
-        end
-    end
-
     # IS derives `kind`, `group`, and `path`: a file that gives another value does not read.
     @testset "path of another dataset" begin
         path = outputs_fixture_with("simulation") do raw
@@ -174,7 +153,7 @@ end
         path = outputs_fixture_with("simulation") do raw
             raw["models"][1]["axes"][2]["kind"] = "time"
         end
-        expect_schema_invalid(path, r"/axes/1: oneOf")
+        expect_schema_invalid(path, r"/axes/1/horizon_count: schema")
     end
 
     m = IS.read_outputs_document(outputs_fixture("single"))

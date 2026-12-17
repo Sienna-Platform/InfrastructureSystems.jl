@@ -30,8 +30,7 @@
           "kind": "component",
           "columns": [
             {
-              "component_type": "Junction",
-              "has_ids": true
+              "component_type": "Junction"
             }
           ],
           "length": 73,
@@ -49,10 +48,8 @@
       ],
       "datasets": [
         {
-          "container": "aux_variables",
+          "name": "JunctionPressure__Junction",
           "entry_type": "JunctionPressure",
-          "component_type": "Junction",
-          "meta": "",
           "quantity_kind": "Pressure",
           "units": "pu",
           "unit_system": "COMPONENT_BASE",
@@ -72,12 +69,14 @@
               "deflate:3"
             ]
           },
-          "path": "/base_case/datasets/JunctionPressure__Junction"
+          "path": "/base_case/datasets/JunctionPressure__Junction",
+          "annotations": {
+            "container": "aux_variables"
+          }
         },
         {
-          "container": "aux_variables",
+          "name": "SolverConverged",
           "entry_type": "SolverConverged",
-          "meta": "",
           "quantity_kind": "Dimensionless",
           "units": "1",
           "unit_system": "NATURAL_UNITS",
@@ -95,7 +94,10 @@
               "deflate:3"
             ]
           },
-          "path": "/base_case/datasets/SolverConverged"
+          "path": "/base_case/datasets/SolverConverged",
+          "annotations": {
+            "container": "aux_variables"
+          }
         }
       ]
     }

@@ -53,18 +53,17 @@ function list_models(reader::OutputsReader)
     return sort!(String[model.name for model in reader.document.models])
 end
 
-"Return the dataset key `(entry_type, component_type, meta)` of every dataset of the model `model_name`."
+"Return the dataset names of the model `model_name`, in document order."
 function list_datasets(reader::OutputsReader, model_name::AbstractString)
-    return Tuple{String, String, String}[
-        dataset_key(dataset) for
-        dataset in _find_model(reader.document, model_name).datasets
+    return String[
+        dataset.name for dataset in _find_model(reader.document, model_name).datasets
     ]
 end
 
 "Return the table names of the model `model_name`."
 function list_tables(reader::OutputsReader, model_name::AbstractString)
     return String[
-        table.name for table in _find_model(reader.document, model_name).tables
+        table.name for table in get_tables(_find_model(reader.document, model_name))
     ]
 end
 
@@ -112,17 +111,51 @@ function _read_axis_data(
     axis::ComponentAxis,
 )
     g = f[axis_group(model_name, axis)]
-    ids = zeros(Int64, 0, 0)
-    if haskey(g, "ids")
-        ids = read(g["ids"])
-    elseif all(column -> column.has_ids, axis.columns)
-        throw(
-            ArgumentError(
-                "model $model_name: axis $name has id columns but no ids HDF5 dataset",
-            ),
-        )
+    for dataset_name in ("ids", "labels")
+        if !haskey(g, dataset_name)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis $name has no $dataset_name HDF5 dataset",
+                ),
+            )
+        end
     end
-    return AxisData(ids, read(g["labels"]))
+    # `validate_components` checks the stored shape against the axis.
+    try
+        return AxisData(read(g["ids"]), read(g["labels"]))
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(ArgumentError("model $model_name: axis $name: $(e.msg)"))
+    end
+end
+
+function _read_axis_data(
+    f::HDF5.File,
+    model_name::AbstractString,
+    name::AbstractString,
+    axis::AggregateAxis,
+)
+    g = f[axis_group(model_name, axis)]
+    for dataset_name in ("labels", "member_ids", "member_offsets", "member_types")
+        if !haskey(g, dataset_name)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis $name has no $dataset_name HDF5 dataset",
+                ),
+            )
+        end
+    end
+    try
+        return AggregateAxisData(
+            read(g["labels"]),
+            read(g["member_ids"]),
+            read(g["member_offsets"]),
+            read(g["member_types"]),
+        )
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(ArgumentError("model $model_name: axis $name: $(e.msg)"))
+    end
 end
 
 function _read_axis_data(
@@ -139,9 +172,11 @@ function _read_axis_data(
 end
 
 """
-Return the `AxisData` stored for the axis `name` of the model `model_name`. A time or
-execution axis gives its stored timestamps, a component axis gives its ids and labels, and a
-horizon or label axis gives an empty `AxisData`.
+Return the `AbstractAxisData` stored for the axis `name` of the model `model_name`. A time
+or execution axis gives its stored timestamps, a component axis gives its ids and labels, an
+aggregate axis gives an `AggregateAxisData`, and a horizon or label axis gives an empty
+`AxisData`. Throw `ArgumentError` that names the model and the axis when a stored HDF5
+dataset of a component or aggregate axis is missing or its data breaks a rule of its type.
 """
 function read_axis_data(
     reader::OutputsReader,
@@ -188,7 +223,6 @@ _decode(::Type{T}, v) where {T} = v
 # The stored shape and element type match the document.
 function _check_stored(
     model_name,
-    key,
     dataset::OutputDataset,
     h5_dataset::HDF5.Dataset,
     expected::Tuple,
@@ -196,16 +230,16 @@ function _check_stored(
     if size(h5_dataset) != expected
         throw(
             ArgumentError(
-                "model $model_name: dataset $key is stored with size $(size(h5_dataset)), the document expects $expected",
+                "model $model_name: dataset $(dataset.name) is stored with size $(size(h5_dataset)), the document expects $expected",
             ),
         )
     end
-    dtype = dataset.dtype
+    dtype = get_dtype(dataset)
     storage = _DTYPES[dtype][1]
     if eltype(h5_dataset) != storage
         throw(
             ArgumentError(
-                "model $model_name: dataset $key is stored as $(eltype(h5_dataset)), the document dtype $dtype expects $storage",
+                "model $model_name: dataset $(dataset.name) is stored as $(eltype(h5_dataset)), the document dtype $dtype expects $storage",
             ),
         )
     end
@@ -213,38 +247,34 @@ function _check_stored(
 end
 
 """
-    read_dataset(reader, model_name, entry_type, component_type; meta = "", execution = Colon())
+    read_dataset(reader, model_name, dataset_name; execution = Colon())
         -> (array, axis_names)
 
-Read one dataset in Julia order (the reverse of the document `axes`). `axis_names` lists
-the axis names in the same order. `execution` (`Colon`, `Int`, or `UnitRange`) selects along
-the execution axis only. An `Int` removes that axis from the result. Bool datasets return
-`Bool`. The element type of the array depends on the document dtype, so the return type
-is not concrete. Use the method with a leading `T` for a concrete return type.
+Read the dataset `dataset_name` in Julia order (the reverse of the document `axes`).
+`axis_names` lists the axis names in the same order. `execution` (`Colon`, `Int`, or
+`UnitRange`) selects along the execution axis only. An `Int` removes that axis from the
+result. Bool datasets return `Bool`. The element type of the array depends on the document
+dtype, so the return type is not concrete. Use the method with a leading `T` for a concrete
+return type.
 """
 function read_dataset(
     reader::OutputsReader,
     model_name::AbstractString,
-    entry_type::AbstractString,
-    component_type::AbstractString;
-    meta::AbstractString = "",
+    dataset_name::AbstractString;
     execution = Colon(),
 )
-    key = (String(entry_type), String(component_type), String(meta))
-    dtype = _find_dataset(_find_model(reader.document, model_name), key).dtype
+    dtype = get_dtype(_find_dataset(_find_model(reader.document, model_name), dataset_name))
     return read_dataset(
         _decoded_type(dtype),
         reader,
         model_name,
-        entry_type,
-        component_type;
-        meta = meta,
+        dataset_name;
         execution = execution,
     )
 end
 
 """
-    read_dataset(T, reader, model_name, entry_type, component_type; meta = "", execution = Colon())
+    read_dataset(T, reader, model_name, dataset_name; execution = Colon())
         -> (array, axis_names)
 
 Same as the method without `T`. `T` is the element type of the returned array
@@ -255,18 +285,15 @@ function read_dataset(
     ::Type{T},
     reader::OutputsReader,
     model_name::AbstractString,
-    entry_type::AbstractString,
-    component_type::AbstractString;
-    meta::AbstractString = "",
+    dataset_name::AbstractString;
     execution = Colon(),
 ) where {T}
-    key = (String(entry_type), String(component_type), String(meta))
     model = _find_model(reader.document, model_name)
-    dataset = _find_dataset(model, key)
-    if _decoded_type(dataset.dtype) !== T
+    dataset = _find_dataset(model, dataset_name)
+    if _decoded_type(get_dtype(dataset)) !== T
         throw(
             ArgumentError(
-                "model $model_name: dataset $key has dtype $(dataset.dtype), not element type $T",
+                "model $model_name: dataset $dataset_name has dtype $(get_dtype(dataset)), not element type $T",
             ),
         )
     end
@@ -278,7 +305,11 @@ function read_dataset(
     pos = findfirst(is_append_axis, axes_julia)
     if isnothing(pos)
         if execution != Colon()
-            throw(ArgumentError("model $model_name: dataset $key has no execution axis"))
+            throw(
+                ArgumentError(
+                    "model $model_name: dataset $dataset_name has no execution axis",
+                ),
+            )
         end
     else
         idx[pos], keep[pos] =
@@ -287,7 +318,7 @@ function read_dataset(
     expected = Tuple(_dataset_dims(dataset_axes))
     arr = HDF5.h5open(_h5_path(reader), "r") do f
         h5_dataset = f[dataset_path(model_name, dataset)]
-        _check_stored(model_name, key, dataset, h5_dataset, expected)
+        _check_stored(model_name, dataset, h5_dataset, expected)
         return h5_dataset[idx...]
     end
     return _decode(T, arr)::Array{T}, names_julia[keep]
@@ -308,7 +339,7 @@ function read_table(
     end
     return NamedTuple{Tuple(Symbol(column.name) for column in table.columns)}(
         Tuple(
-            _decode(_decoded_type(column.dtype), v) for
+            _decode(_decoded_type(get_dtype(column)), v) for
             (column, v) in zip(table.columns, column_values)
         ),
     )

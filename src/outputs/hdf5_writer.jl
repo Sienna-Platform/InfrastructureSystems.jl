@@ -1,10 +1,15 @@
 """
+Supertype of the per-axis data that a producer gives for an axis and `read_axis_data` returns.
+"""
+abstract type AbstractAxisData end
+
+"""
 Per-axis data, in Julia order. A producer gives it for component axes only. For a component
-axis, `labels` has size `(ncols, N)` and `ids` has size `(ncols, N)`, or `(0, 0)` when the
-axis has no ids. HDF5 stores them in C order as `[N, ncols]`. `read_axis_data` returns the
+axis, `labels` and `ids` have size `(ncols, N)`. HDF5 stores them in C order as
+`[N, ncols]`. `read_axis_data` returns the
 stored `timestamps` of a time or execution axis in it.
 """
-struct AxisData
+struct AxisData <: AbstractAxisData
     ids::Matrix{Int64}
     labels::Matrix{String}
     timestamps::Vector{Dates.DateTime}
@@ -15,8 +20,19 @@ function AxisData()
     return AxisData(zeros(Int64, 0, 0), Matrix{String}(undef, 0, 0), Dates.DateTime[])
 end
 
-"Return the `AxisData` of a component axis with the given ids and labels."
+"""
+Return the `AxisData` of a component axis with the given ids and labels. Both have size
+`(ncols, N)`: one row per column of the axis and one entry per axis row. Throw `ArgumentError` when
+their sizes differ.
+"""
 function AxisData(ids::Matrix{Int64}, labels::Matrix{String})
+    if size(ids) != size(labels)
+        throw(
+            ArgumentError(
+                "ids have size $(size(ids)) and labels have size $(size(labels)); both must be (ncols, N)",
+            ),
+        )
+    end
     return AxisData(ids, labels, Dates.DateTime[])
 end
 
@@ -33,6 +49,162 @@ get_labels(data::AxisData) = data.labels
 
 "Return the timestamps of the `AxisData`."
 get_timestamps(data::AxisData) = data.timestamps
+
+"""
+Per-axis data of an aggregate axis: one label per row and the members of each row. Row `k`
+has the members `member_ids[member_offsets[k] + 1:member_offsets[k + 1]]`, with the entity
+type names in `member_types` at the same positions. `member_offsets` has one more entry than
+`labels`, starts at 0, and increases strictly, because every row has a member. A row names
+each member id once; two rows may share a member. Every label is non-empty and no two rows
+have the same label, because readers use the labels as column names. Throw `ArgumentError`
+that names the rows when the data breaks one of these rules.
+"""
+struct AggregateAxisData <: AbstractAxisData
+    labels::Vector{String}
+    member_ids::Vector{Int64}
+    member_offsets::Vector{Int64}
+    member_types::Vector{String}
+
+    function AggregateAxisData(
+        labels::Vector{String},
+        member_ids::Vector{Int64},
+        member_offsets::Vector{Int64},
+        member_types::Vector{String},
+    )
+        _check_aggregate_rows(labels, member_ids, member_offsets, member_types)
+        return new(labels, member_ids, member_offsets, member_types)
+    end
+end
+
+# The rules of `AggregateAxisData`. The constructor checks them, and the writer checks them
+# again, because the vectors stay writable after construction.
+function _check_aggregate_rows(
+    labels::Vector{String},
+    member_ids::Vector{Int64},
+    member_offsets::Vector{Int64},
+    member_types::Vector{String},
+)
+    n = length(labels)
+    if length(member_offsets) != n + 1
+        throw(
+            ArgumentError(
+                "member_offsets has $(length(member_offsets)) entries, expected $(n + 1) for $n labels",
+            ),
+        )
+    end
+    if !iszero(first(member_offsets))
+        throw(
+            ArgumentError(
+                "the first member offset is $(first(member_offsets)), expected 0",
+            ),
+        )
+    end
+    for k in 1:n
+        if member_offsets[k + 1] <= member_offsets[k]
+            throw(
+                ArgumentError(
+                    "member offsets must be strictly increasing: row $k (label $(labels[k])) has no members, offsets $(member_offsets[k]) and $(member_offsets[k + 1])",
+                ),
+            )
+        end
+    end
+    if last(member_offsets) != length(member_ids) ||
+       length(member_ids) != length(member_types)
+        throw(
+            ArgumentError(
+                "the last member offset is $(last(member_offsets)) with $(length(member_ids)) member ids and $(length(member_types)) member types; all three must be equal",
+            ),
+        )
+    end
+    seen = Set{Int64}()
+    for k in 1:n
+        empty!(seen)
+        for id in view(member_ids, (member_offsets[k] + 1):member_offsets[k + 1])
+            if id in seen
+                throw(
+                    ArgumentError(
+                        "row $k (label $(labels[k])) repeats member id $id",
+                    ),
+                )
+            end
+            push!(seen, id)
+        end
+    end
+    row_of_label = Dict{String, Int}()
+    sizehint!(row_of_label, n)
+    for (k, label) in enumerate(labels)
+        if isempty(label)
+            throw(ArgumentError("row $k has an empty label"))
+        end
+        if haskey(row_of_label, label)
+            throw(
+                ArgumentError(
+                    "rows $(row_of_label[label]) and $k have the same label \"$label\"",
+                ),
+            )
+        end
+        row_of_label[label] = k
+    end
+    return
+end
+
+"""
+Return the `AggregateAxisData` of an aggregate axis from one label, one vector of member ids,
+and one vector of member type names for each row. Throw `ArgumentError` when a row has no
+member, has different numbers of ids and types, or breaks another rule of
+`AggregateAxisData`.
+"""
+function AggregateAxisData(
+    labels::Vector{String},
+    members::Vector{Vector{Int64}},
+    member_types::Vector{Vector{String}},
+)
+    if length(members) != length(labels) || length(member_types) != length(labels)
+        throw(
+            ArgumentError(
+                "$(length(labels)) labels, $(length(members)) member id vectors, and $(length(member_types)) member type vectors; all three must be equal",
+            ),
+        )
+    end
+    for k in eachindex(labels)
+        if length(members[k]) != length(member_types[k])
+            throw(
+                ArgumentError(
+                    "row $k (label $(labels[k])) has $(length(members[k])) ids and $(length(member_types[k])) types",
+                ),
+            )
+        end
+    end
+    offsets = Vector{Int64}(undef, length(labels) + 1)
+    offsets[1] = 0
+    for k in eachindex(members)
+        offsets[k + 1] = offsets[k] + length(members[k])
+    end
+    member_ids = Vector{Int64}(undef, last(offsets))
+    flat_types = Vector{String}(undef, last(offsets))
+    for k in eachindex(members)
+        copyto!(member_ids, offsets[k] + 1, members[k], 1, length(members[k]))
+        copyto!(flat_types, offsets[k] + 1, member_types[k], 1, length(member_types[k]))
+    end
+    return AggregateAxisData(labels, member_ids, offsets, flat_types)
+end
+
+"Return the labels of the `AggregateAxisData`."
+get_labels(data::AggregateAxisData) = data.labels
+
+"Return a view of the member ids of row `row` of the `AggregateAxisData`."
+function get_member_ids(data::AggregateAxisData, row::Int)
+    return view(data.member_ids, _member_range(data, row))
+end
+
+"Return a view of the member type names of row `row` of the `AggregateAxisData`."
+function get_member_types(data::AggregateAxisData, row::Int)
+    return view(data.member_types, _member_range(data, row))
+end
+
+function _member_range(data::AggregateAxisData, row::Int)
+    return (data.member_offsets[row] + 1):data.member_offsets[row + 1]
+end
 
 # Open handle of the HDF5 dataset of one dataset with what `write_execution!` and `write_values!` need.
 # `exec_dim` is the execution dimension in Julia order, 0 when absent. `expected` is the
@@ -51,7 +223,7 @@ mutable struct OutputsWriter
     dir::String
     document::OutputsDocument
     file::HDF5.File
-    datasets::Dict{Tuple{String, String, String, String}, DatasetRecord}
+    datasets::Dict{Tuple{String, String}, DatasetRecord}
     tables_written::Set{Tuple{String, String}}
     attachments_written::Set{Tuple{String, String}}
     # Hash of the encoded document at open. A copy would double the manifest memory.
@@ -97,6 +269,61 @@ function _check_axis_set(doc::OutputsDocument, axis_data)
     return
 end
 
+_axis_description(::ComponentAxis) = "a component axis"
+_axis_description(::AggregateAxis) = "an aggregate axis"
+
+_axis_data_type(::ComponentAxis) = AxisData
+_axis_data_type(::AggregateAxis) = AggregateAxisData
+
+function _check_axis_data(
+    model_name::AbstractString,
+    name::AbstractString,
+    axis::OutputAxis,
+    data::AbstractAxisData,
+)
+    throw(
+        ArgumentError(
+            "model $model_name: axis \"$name\" is $(_axis_description(axis)) and takes $(_axis_data_type(axis)), got $(typeof(data))",
+        ),
+    )
+end
+
+function _check_axis_data(
+    model_name::AbstractString,
+    name::AbstractString,
+    axis::AggregateAxis,
+    data::AggregateAxisData,
+)
+    try
+        _check_aggregate_rows(
+            data.labels, data.member_ids, data.member_offsets, data.member_types,
+        )
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(ArgumentError("model $model_name: axis \"$name\": $(e.msg)"))
+    end
+    n = axis_length(axis)
+    if length(data.labels) != n
+        throw(
+            ArgumentError(
+                "model $model_name: axis \"$name\" has $(length(data.labels)) labels, expected $n",
+            ),
+        )
+    end
+    for (k, type_name) in enumerate(data.member_types)
+        if !occursin(_TYPE_NAME_PATTERN, type_name)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis \"$name\" member type $k is \"$type_name\", which is not a type name without parameters",
+                ),
+            )
+        end
+    end
+    # Building the row keys rejects a row that the axis holds twice.
+    _RowKeys(model_name, name, data)
+    return
+end
+
 function _check_axis_data(
     model_name::AbstractString,
     name::AbstractString,
@@ -112,28 +339,197 @@ function _check_axis_data(
             ),
         )
     end
-    with_ids = count(column -> column.has_ids, axis.columns)
-    if with_ids == nc
-        if size(data.ids) != (nc, n)
-            throw(
-                ArgumentError(
-                    "model $model_name: axis \"$name\" ids have size $(size(data.ids)), expected $((nc, n))",
-                ),
-            )
-        end
-    elseif iszero(with_ids)
-        if !isempty(data.ids)
-            throw(
-                ArgumentError(
-                    "model $model_name: axis \"$name\" has ids but no id columns",
-                ),
-            )
-        end
-    else
+    if size(data.ids) != (nc, n)
         throw(
             ArgumentError(
-                "model $model_name: axis \"$name\" mixes columns with and without ids"),
+                "model $model_name: axis \"$name\" ids have size $(size(data.ids)), expected $((nc, n))",
+            ),
         )
+    end
+    # Building the row keys rejects a row that the axis holds twice.
+    _RowKeys(model_name, name, data)
+    return
+end
+
+# The schema's rule for a component type name.
+const _TYPE_NAME_PATTERN = r"\A[A-Z][A-Za-z0-9]*\z"
+
+# The rows of a component or aggregate axis as id vectors, in axis order: the ids of a
+# component row, the sorted member ids of an aggregate row. `row_of` maps each row to its
+# position, because the rows of an axis are distinct.
+struct _RowKeys
+    rows::Vector{Vector{Int64}}
+    row_of::Dict{Vector{Int64}, Int}
+end
+
+function _RowKeys(model_name::AbstractString, name::AbstractString, data::AbstractAxisData)
+    rows = _row_ids(data)
+    row_of = Dict{Vector{Int64}, Int}()
+    sizehint!(row_of, length(rows))
+    for (row, key) in enumerate(rows)
+        if haskey(row_of, key)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis \"$name\" $(_repeated_row_text(data, row_of[key], row))",
+                ),
+            )
+        end
+        row_of[key] = row
+    end
+    return _RowKeys(rows, row_of)
+end
+
+_row_ids(data::AxisData) = Vector{Int64}[data.ids[:, i] for i in axes(data.ids, 2)]
+
+function _row_ids(data::AggregateAxisData)
+    return Vector{Int64}[
+        sort!(collect(get_member_ids(data, i))) for i in eachindex(data.labels)
+    ]
+end
+
+function _repeated_row_text(data::AxisData, a::Int, b::Int)
+    return "rows $a and $b have the same ids $(data.ids[:, a]), labels $(data.labels[:, a]) and $(data.labels[:, b])"
+end
+
+function _repeated_row_text(data::AggregateAxisData, a::Int, b::Int)
+    members = sort!(collect(get_member_ids(data, a)))
+    return "rows $a ($(data.labels[a])) and $b ($(data.labels[b])) have the same member ids $members"
+end
+
+function _row_keys!(
+    cache::Dict{String, _RowKeys},
+    model_name::String,
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+    name::String,
+)
+    return get!(cache, name) do
+        _RowKeys(model_name, name, axis_data[name])
+    end
+end
+
+# Look up the rows of the shorter axis in the longer one.
+function _shares_row(a::_RowKeys, b::_RowKeys)
+    if length(a.rows) > length(b.rows)
+        return _shares_row(b, a)
+    end
+    return any(in(keys(b.row_of)), a.rows)
+end
+
+function _shared_row_text(
+    name_a::String,
+    a::AxisData,
+    row_a::Int,
+    name_b::String,
+    ::AxisData,
+    row_b::Int,
+)
+    return "axis $name_a row $row_a and axis $name_b row $row_b: ids $(a.ids[:, row_a]), labels $(a.labels[:, row_a])"
+end
+
+function _shared_row_text(
+    name_a::String,
+    a::AggregateAxisData,
+    row_a::Int,
+    name_b::String,
+    b::AggregateAxisData,
+    row_b::Int,
+)
+    members = sort!(collect(get_member_ids(a, row_a)))
+    return "axis $name_a row $row_a ($(a.labels[row_a])) and axis $name_b row $row_b ($(b.labels[row_b])): member ids $members"
+end
+
+# `names_a` and `names_b` are the component and aggregate axes of two datasets that share a
+# row at every position. Name the first shared row of each position.
+function _shared_rows_error(
+    model::OutputsModel,
+    dataset_a::OutputDataset,
+    dataset_b::OutputDataset,
+    names_a::Vector{String},
+    names_b::Vector{String},
+    cache::Dict{String, _RowKeys},
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+)
+    texts = String[]
+    for (name_a, name_b) in zip(names_a, names_b)
+        a = cache[name_a]
+        b = cache[name_b]
+        row_a = findfirst(in(keys(b.row_of)), a.rows)::Int
+        row_b = b.row_of[a.rows[row_a]]
+        push!(
+            texts,
+            _shared_row_text(
+                name_a, axis_data[name_a], row_a, name_b, axis_data[name_b], row_b,
+            ),
+        )
+    end
+    prefix = _same_entry_type_prefix(model, dataset_a, dataset_b)
+    return ArgumentError("$prefix and share a row: $(join(texts, "; "))")
+end
+
+# The pairs `(x, y)`, `x < y`, of the datasets of one group whose axes share a row at the
+# first component or aggregate position, in increasing order. Collecting the datasets that
+# hold each row costs one pass over the rows instead of one pass per pair of datasets.
+function _first_position_pairs(
+    names::Vector{Vector{String}},
+    cache::Dict{String, _RowKeys},
+    model_name::String,
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+)
+    first_holder = Dict{Vector{Int64}, Int}()
+    # Only the rows that two or more datasets hold get a vector of holders.
+    holders = Dict{Vector{Int64}, Vector{Int}}()
+    for x in eachindex(names)
+        for key in _row_keys!(cache, model_name, axis_data, first(names[x])).rows
+            if haskey(first_holder, key)
+                push!(get!(() -> [first_holder[key]], holders, key), x)
+            else
+                first_holder[key] = x
+            end
+        end
+    end
+    pairs = Set{Tuple{Int, Int}}()
+    for xs in values(holders), i in eachindex(xs), j in (i + 1):lastindex(xs)
+        push!(pairs, (xs[i], xs[j]))
+    end
+    return sort!(collect(pairs))
+end
+
+# The same-entry-type rule with axis data: two datasets of one group fail when their axes
+# share a row at every component or aggregate position. `axis_data` maps each component and
+# aggregate axis name of `model` to its data. Each axis builds its row keys once, for every
+# dataset that uses it.
+function _check_shared_rows(
+    model::OutputsModel,
+    axis_data::AbstractDict{String, <:AbstractAxisData},
+)
+    by_name = _axes_by_name(model)
+    cache = Dict{String, _RowKeys}()
+    for group in _same_entry_type_groups(model, by_name)
+        names = [
+            String[
+                axis_name(axis) for axis in _entity_axes(by_name, model, model.datasets[i])
+            ]
+            for i in group
+        ]
+        # `validate_document` rejects a group with no component or aggregate position.
+        @assert_op length(first(names)) > 0
+        for (x, y) in _first_position_pairs(names, cache, model.name, axis_data)
+            shared = all(
+                p -> _shares_row(
+                    _row_keys!(cache, model.name, axis_data, names[x][p]),
+                    _row_keys!(cache, model.name, axis_data, names[y][p]),
+                ),
+                2:lastindex(names[x]),
+            )
+            if shared
+                throw(
+                    _shared_rows_error(
+                        model, model.datasets[group[x]], model.datasets[group[y]],
+                        names[x], names[y], cache, axis_data,
+                    ),
+                )
+            end
+        end
     end
     return
 end
@@ -147,10 +543,17 @@ end
 
 function _write_axis!(g::HDF5.Group, axis::ComponentAxis, axis_data, model_axis)
     data = axis_data[model_axis]
-    if all(column -> column.has_ids, axis.columns)
-        g["ids"] = data.ids
-    end
+    g["ids"] = data.ids
     g["labels"] = data.labels
+    return
+end
+
+function _write_axis!(g::HDF5.Group, axis::AggregateAxis, axis_data, model_axis)
+    data = axis_data[model_axis]
+    g["labels"] = data.labels
+    g["member_ids"] = data.member_ids
+    g["member_offsets"] = data.member_offsets
+    g["member_types"] = data.member_types
     return
 end
 
@@ -165,8 +568,7 @@ function _create_dataset!(
     dataset::OutputDataset,
     model::OutputsModel,
 )
-    key = dataset_key(dataset)
-    T = _DTYPES[dataset.dtype][1]
+    T = _DTYPES[get_dtype(dataset)][1]
     dataset_axes = _dataset_axes(model, dataset)
     dims = _dataset_dims(dataset_axes)
     pos = findfirst(is_append_axis, dataset_axes)
@@ -180,7 +582,7 @@ function _create_dataset!(
     end
     # The schema accepts only `shuffle` and `deflate:L` names.
     filters = HDF5.Filters.Filter[]
-    for filter_name in dataset.filters
+    for filter_name in get_filters(dataset)
         if filter_name == "shuffle"
             push!(filters, HDF5.Filters.Shuffle())
         else
@@ -193,10 +595,10 @@ function _create_dataset!(
         f, dataset_path(model_name, dataset), HDF5.datatype(T),
         HDF5.dataspace(Tuple(dims));
         chunk = Tuple(reverse(dataset.chunks)),
-        fill_value = _parse_fill(T, dataset.fill_value),
+        fill_value = _parse_fill(T, get_fill_value(dataset)),
         filters,
     )
-    return (model_name, key...) =>
+    return (model_name, dataset.name) =>
         DatasetRecord(h5_dataset, T, exec_dim, expected, written)
 end
 
@@ -208,7 +610,7 @@ function _create_h5(
 )
     f = HDF5.h5open(path, "w")
     try
-        records = Dict{Tuple{String, String, String, String}, DatasetRecord}()
+        records = Dict{Tuple{String, String}, DatasetRecord}()
         for model in doc.models
             model_name = model.name
             for axis in model.axes
@@ -218,10 +620,10 @@ function _create_h5(
             for dataset in model.datasets
                 push!(records, _create_dataset!(f, model_name, dataset, model))
             end
-            for table in model.tables
+            for table in get_tables(model)
                 g = HDF5.create_group(f, table_group(model_name, table))
                 for column in table.columns
-                    T = _column_storage_type(column.dtype)
+                    T = _column_storage_type(get_dtype(column))
                     HDF5.create_dataset(
                         g,
                         column.name,
@@ -250,8 +652,13 @@ Validate `doc`, call `check` on its JSON form, create `dir`, write `outputs.json
 `outputs.h5` with every axis, dataset, and table of `doc`. `axis_data` is keyed by
 `(model_name, axis_name)`. It has one entry for each axis where `takes_axis_data` is `true`
 and no other entry. The writer stores the timestamps of a time or execution axis from the
-axis itself. Throw `ArgumentError` when `dir` already holds `outputs.json` or
-`outputs.h5`. The writer does not copy `doc`. Do not change `doc` until `finalize!`:
+axis itself. A component row is its tuple of ids, an aggregate row the set of its member
+ids. Throw `ArgumentError` when `dir` already holds `outputs.json` or `outputs.h5`, when a
+component or aggregate axis holds one row twice, or when two datasets with the same entry
+type, qualifiers, and [`axis_signature`](@ref) share a row: their axes share a row at every
+component or aggregate position. The error names the model, the axes, the rows, and their ids
+and labels; for two datasets, it names both datasets and the first shared row.
+The writer does not copy `doc`. Do not change `doc` until `finalize!`:
 `finalize!` with `SUCCESSFULLY_FINALIZED` throws `ArgumentError` when `doc` changed.
 
 `check` is a function that takes the JSON form of `doc` (a `Dict{String, Any}`). IS calls it
@@ -261,12 +668,19 @@ document. The default does nothing.
 function open_outputs_writer(
     dir::AbstractString,
     doc::OutputsDocument;
-    axis_data::Dict{Tuple{String, String}, AxisData},
+    axis_data::AbstractDict{Tuple{String, String}, <:AbstractAxisData},
     check::Function = _no_document_check,
 )
     validate_document(doc)
     check(_document_json(doc))
     _check_axis_set(doc, axis_data)
+    for model in doc.models
+        model_axis_data = Dict{String, AbstractAxisData}(
+            name => data for ((model_name, name), data) in axis_data if
+            model_name == model.name
+        )
+        _check_shared_rows(model, model_axis_data)
+    end
     for name in _ARTIFACT_FILE_NAMES
         path = joinpath(dir, name)
         if ispath(path)
@@ -310,42 +724,46 @@ end
 function _record(
     w::OutputsWriter,
     model_name::AbstractString,
-    key::Tuple{String, String, String},
+    dataset_name::AbstractString,
 )
-    record_key = (String(model_name), key...)
+    record_key = (String(model_name), String(dataset_name))
     if !haskey(w.datasets, record_key)
-        throw(ArgumentError("model $model_name: no dataset $key"))
+        throw(ArgumentError("model $model_name: no dataset $dataset_name"))
     end
     return w.datasets[record_key]
 end
 
 """
-    write_execution!(w, model_name, key, values, execution_index)
+    write_execution!(w, model_name, dataset_name, values, execution_index)
 
 Write `values` (Julia order, every axis except `execution`) into slice `execution_index`
-of the dataset with the dataset key `key = (entry_type, component_type, meta)`.
+of the dataset with the name `dataset_name`.
 """
 function write_execution!(
     w::OutputsWriter,
     model_name::AbstractString,
-    key::Tuple{String, String, String},
+    dataset_name::AbstractString,
     values::AbstractArray,
     execution_index::Int,
 )
     _check_running(w)
-    record = _record(w, model_name, key)
+    record = _record(w, model_name, dataset_name)
     if iszero(record.exec_dim)
-        throw(ArgumentError("model $model_name: dataset $key has no execution axis"))
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name has no execution axis",
+            ),
+        )
     end
     count = length(record.written)
     if !(1 <= execution_index <= count)
         throw(
             ArgumentError(
-                "model $model_name: dataset $key execution_index $execution_index is outside 1:$count",
+                "model $model_name: dataset $dataset_name execution_index $execution_index is outside 1:$count",
             ),
         )
     end
-    _check_values_size(model_name, key, values, Tuple(record.expected))
+    _check_values_size(model_name, dataset_name, values, Tuple(record.expected))
     idx = Any[Colon() for _ in 1:ndims(record.h5_dataset)]
     idx[record.exec_dim] = execution_index
     record.h5_dataset[idx...] = convert(Array{record.storage_type}, values)
@@ -354,20 +772,20 @@ function write_execution!(
 end
 
 """
-    write_values!(w, model_name, key, values)
+    write_values!(w, model_name, dataset_name, values)
 
-Write the whole dataset with the dataset key `key`. The size of `values` must equal the
+Write the whole dataset with the name `dataset_name`. The size of `values` must equal the
 dataset size.
 """
 function write_values!(
     w::OutputsWriter,
     model_name::AbstractString,
-    key::Tuple{String, String, String},
+    dataset_name::AbstractString,
     values::AbstractArray,
 )
     _check_running(w)
-    record = _record(w, model_name, key)
-    _check_values_size(model_name, key, values, size(record.h5_dataset))
+    record = _record(w, model_name, dataset_name)
+    _check_values_size(model_name, dataset_name, values, size(record.h5_dataset))
     record.h5_dataset[axes(values)...] = convert(Array{record.storage_type}, values)
     fill!(record.written, true)
     return
@@ -403,7 +821,7 @@ function write_table!(
             )
         end
         w.file[string(table_group(model_name, table), "/", column.name)][:] =
-            convert(Array{_column_storage_type(column.dtype)}, v)
+            convert(Array{_column_storage_type(get_dtype(column))}, v)
     end
     push!(w.tables_written, (String(model_name), String(table_name)))
     return
@@ -459,8 +877,7 @@ end
 # Names of the declared datasets and tables that no write call filled completely.
 function _unwritten(w::OutputsWriter)
     missing_ = String[]
-    for ((model_name, entry_type, component_type, meta), record) in w.datasets
-        name = dataset_name(entry_type, component_type, meta)
+    for ((model_name, name), record) in w.datasets
         if iszero(record.exec_dim) && !only(record.written)
             push!(missing_, "model $model_name: dataset $name was never written")
         elseif !all(record.written)
@@ -476,7 +893,7 @@ function _unwritten(w::OutputsWriter)
             )
         end
     end
-    for model in w.document.models, table in model.tables
+    for model in w.document.models, table in get_tables(model)
         model_name = model.name
         if !((model_name, table.name) in w.tables_written)
             push!(missing_, "model $model_name: table $(table.name) was never written")
@@ -587,17 +1004,16 @@ end
     write_outputs(dir, doc; axis_data, values, tables, systems, check)
 
 One-shot writer. `axis_data` and `check` follow the rules of `open_outputs_writer`. `values`
-is keyed by `(model_name, entry_type, component_type, meta)` and
-`tables` by `(model_name, table_name)`. `systems` maps a system uuid to an object that
-implements `write_system_bundle(obj, dir)`.
+is keyed by `(model_name, dataset_name)` and `tables` by `(model_name, table_name)`.
+`systems` maps a system uuid to an object that implements `write_system_bundle(obj, dir)`.
 Throw `ArgumentError` before any write when a model of `doc` declares an attachment. Use
 `open_outputs_writer` and `write_attachment!` for such a document.
 """
 function write_outputs(
     dir::AbstractString,
     doc::OutputsDocument;
-    axis_data::Dict{Tuple{String, String}, AxisData},
-    values::AbstractDict,
+    axis_data::AbstractDict{Tuple{String, String}, <:AbstractAxisData},
+    values::AbstractDict{Tuple{String, String}},
     tables::AbstractDict,
     systems::AbstractDict = Dict{String, Any}(),
     check::Function = _no_document_check,
@@ -617,8 +1033,8 @@ function write_outputs(
     end
     w = open_outputs_writer(dir, doc; axis_data = axis_data, check = check)
     try
-        for ((model_name, entry_type, component_type, meta), v) in values
-            write_values!(w, model_name, (entry_type, component_type, meta), v)
+        for ((model_name, dataset_name), v) in values
+            write_values!(w, model_name, dataset_name, v)
         end
         for ((model_name, table_name), cols) in tables
             write_table!(w, model_name, table_name, cols)

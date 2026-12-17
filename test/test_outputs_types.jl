@@ -3,11 +3,11 @@
     time_axis = IS.TimeAxis(t0, Dates.Hour(1), 3)
     execution = IS.ExecutionAxis(t0, Dates.Day(1), 2)
     horizon = IS.HorizonAxis(Dates.Minute(5), 12)
-    one = IS.ComponentAxis([IS.ComponentAxisColumn("Compressor", true)], 4)
+    one = IS.ComponentAxis([IS.ComponentAxisColumn("Compressor")], 4)
     pair = IS.ComponentAxis(
-        [IS.ComponentAxisColumn("CompressorReserve", true),
-            IS.ComponentAxisColumn("Compressor", true)], 5)
-    subset = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe", false)], 6, "monitored")
+        [IS.ComponentAxisColumn("CompressorReserve"),
+            IS.ComponentAxisColumn("Compressor")], 5)
+    subset = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 6, "monitored")
     label = IS.LabelAxis("port", ["inlet", "outlet"])
     @test IS.axis_name.([time_axis, execution, horizon]) == ["time", "execution", "horizon"]
     @test IS.axis_name(IS.TimeAxis) == "time"
@@ -27,7 +27,7 @@ end
     time_axis = IS.TimeAxis(t0, Dates.Hour(1), 3)
     execution = IS.ExecutionAxis(t0, Dates.Day(1), 2)
     horizon = IS.HorizonAxis(Dates.Minute(5), 12)
-    component = IS.ComponentAxis([IS.ComponentAxisColumn("Junction", false)], 2)
+    component = IS.ComponentAxis([IS.ComponentAxisColumn("Junction")], 2)
     label = IS.LabelAxis("port", ["inlet"])
     axes = IS.OutputAxis[time_axis, execution, horizon, component, label]
     @test IS.axis_timestamps(time_axis) == [t0, t0 + Dates.Hour(1), t0 + Dates.Hour(2)]
@@ -44,12 +44,11 @@ end
 
 @testset "outputs types: dataset, column, and document" begin
     dataset = IS.OutputDataset(
-        "variables", "FlowVariable", "Pipe", "", ["time", "Pipe"], "f64", "NaN",
+        "pipe_flow", "FlowVariable", Dict{String, String}(),
+        Dict{String, IS.AnnotationValue}(), ["time", "Pipe"], "f64", "NaN",
         "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"],
     )
-    @test IS.dataset_key(dataset) == ("FlowVariable", "Pipe", "")
-    @test IS.dataset_name(dataset) == "FlowVariable__Pipe"
-    @test IS.dataset_path("m", dataset) == "/m/datasets/FlowVariable__Pipe"
+    @test IS.dataset_path("m", dataset) == "/m/datasets/pipe_flow"
     @test IS.get_axis_names(dataset) == ["time", "Pipe"]
     plain = IS.OutputColumn("execution", "i64")
     timed = IS.OutputColumn("solve_time", "f64", "Duration", IS.NU, "s")
@@ -69,6 +68,39 @@ end
     with_sim = IS.OutputsDocument("simulation", producer, Dict("u" => "system-1"),
         IS.OutputsModel[], params)
     @test with_sim.simulation.num_steps == 2
+end
+
+@testset "outputs types: document, producer, model, dataset, and column accessors" begin
+    column = IS.OutputColumn("execution", "i32")
+    dataset = IS.OutputDataset(
+        "pipe_flow", "FlowVariable", Dict{String, String}(),
+        Dict{String, IS.AnnotationValue}(), ["time"], "f32", "NaN",
+        "VolumeFlow", IS.NU, "m3/s", [3], ["shuffle", "deflate:5"],
+    )
+    model = IS.OutputsModel(;
+        name = "model", model_type = "emulation", source_data_uuid = "u",
+        supports_realized_values_post_calculation = false,
+        settings = Dict{String, Any}(), axes = IS.OutputAxis[], datasets = [dataset],
+        tables = [IS.OutputTable("stats", 2, [column])],
+    )
+    utc = IS.TimeZones.TimeZone("UTC")
+    doc = IS.OutputsDocument(
+        "0.0.9", "single", IS.ProducerInfo("Example", "1.2.3", "julia 1.11.4"),
+        IS.TimeZones.ZonedDateTime(2024, 1, 2, 3, utc), IS.Simulation.RunStatus.RUNNING,
+        Dict("u" => "system-u"), IS.Simulation.NoSimulation(), [model],
+    )
+    @test IS.get_schema_version(doc) == "0.0.9"
+    @test IS.get_kind(doc) == "single"
+    @test IS.get_created_at(doc) == IS.TimeZones.ZonedDateTime(2024, 1, 2, 3, utc)
+    producer = IS.get_producer(doc)
+    @test IS.get_package(producer) == "Example"
+    @test IS.get_version(producer) == "1.2.3"
+    @test IS.get_runtime(producer) == "julia 1.11.4"
+    @test IS.get_name.(IS.get_tables(model)) == ["stats"]
+    @test IS.get_dtype(dataset) == "f32"
+    @test IS.get_fill_value(dataset) == "NaN"
+    @test IS.get_filters(dataset) == ["shuffle", "deflate:5"]
+    @test IS.get_dtype(column) == "i32"
 end
 
 @testset "outputs types: attachments" begin
@@ -93,6 +125,22 @@ end
     expected = "system-00000000-0000-0000-0000-000000000001"
     @test IS.system_bundle_dirname(Base.UUID(UInt128(1))) == expected
     @test IS.system_bundle_dirname("00000000-0000-0000-0000-000000000001") == expected
-    @test_throws ArgumentError IS.resolve_ids_and_names(1, Int, ["a"])
-    @test_throws "system type Int64" IS.resolve_ids_and_names(1, Int, ["a"])
+end
+
+@testset "outputs: resolve_ids_and_names names an entity type without a method" begin
+    labels = ["l$i" for i in 1:12]
+    err = try
+        IS.resolve_ids_and_names(:sys, Float64, labels)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("entity type Float64 has no id resolution", err.msg)
+    @test occursin("system of type Symbol", err.msg)
+    @test occursin("\"l1\", \"l2\"", err.msg)
+    @test occursin("\"l10\"", err.msg)
+    @test !occursin("\"l11\"", err.msg)
+    @test occursin("and 2 more", err.msg)
+    @test_throws r"labels: none$" IS.resolve_ids_and_names(:sys, Float64, String[])
 end

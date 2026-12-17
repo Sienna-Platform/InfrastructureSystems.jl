@@ -155,18 +155,18 @@ end
             raw -> (_raw_axis(raw, "execution")["interval"] = bad),
             "simulation",
         )
-        expect_schema_invalid(path, r"/axes/\d: oneOf")
+        expect_schema_invalid(path, r"/axes/\d/interval: pattern")
     end
     path = outputs_fixture_with(
         raw -> (_raw_axis(raw, "horizon")["resolution"] = "1h"),
         "simulation",
     )
-    expect_schema_invalid(path, r"/axes/\d: oneOf")
+    expect_schema_invalid(path, r"/axes/\d/resolution: pattern")
     path = outputs_fixture_with(
         raw -> (_raw_model_axis(raw, "Emulate", "time")["resolution"] = "5min"),
         "simulation",
     )
-    expect_schema_invalid(path, r"/axes/\d: oneOf")
+    expect_schema_invalid(path, r"/axes/\d/resolution: pattern")
     for n in (0, -2)
         expect_schema_invalid(
             set_axis!(
@@ -230,7 +230,7 @@ end
             _with(
                 compressor;
                 columns = [
-                    IS.ComponentAxisColumn("bad name", true),
+                    IS.ComponentAxisColumn("bad name"),
                 ],
             ),
         ),
@@ -406,7 +406,7 @@ end
         path = outputs_fixture_with("simulation") do raw
             _raw_axis(raw, "execution")["initial_timestamp"] = "2024-01-01T00:00:00$suffix"
         end
-        expect_schema_invalid(path, r"/axes/0: oneOf")
+        expect_schema_invalid(path, r"/axes/0/initial_timestamp: pattern")
     end
     path = outputs_fixture_with("simulation") do raw
         raw["simulation"]["initial_time"] = "2024-01-01T00:00:00Z"
@@ -440,20 +440,20 @@ end
 
 @testset "validate_document: the schema rejects each duration that IS rejects" begin
     # An IS value holds a duration, so each spelling goes into the raw JSON. The schema
-    # reports a bad axis duration at the axis `oneOf`.
+    # reports a bad axis duration at its field.
     fields = (
         (
-            "/axes/\\d: oneOf",
+            "/axes/\\d/interval: pattern",
             "P000000001D",
             (raw, v) -> (_raw_axis(raw, "execution")["interval"] = v),
         ),
         (
-            "/axes/\\d: oneOf",
+            "/axes/\\d/resolution: pattern",
             "PT000000001H",
             (raw, v) -> (_raw_axis(raw, "horizon")["resolution"] = v),
         ),
         (
-            "/axes/\\d: oneOf", "PT000000005M",
+            "/axes/\\d/resolution: pattern", "PT000000005M",
             (raw, v) -> (_raw_model_axis(raw, "Emulate", "time")["resolution"] = v),
         ),
         (
@@ -476,7 +476,7 @@ end
     end
 end
 
-@testset "validate_document: model, axis, table, and meta names are path segments" begin
+@testset "validate_document: model, axis, table, and dataset names are path segments" begin
     for bad in ("", "a/b")
         m = _sim_meta()
         i = outputs_model_index(m, "Emulate")
@@ -490,11 +490,11 @@ end
         t = outputs_model(m, "Plan").tables[1]
         outputs_model(m, "Plan").tables[1] = _with(t; name = bad)
         expect_schema_invalid(m, r"Table\s+/(name|group): pattern")
+        m = _sim_meta()
+        d = outputs_model(m, "Plan").datasets[1]
+        outputs_model(m, "Plan").datasets[1] = _with(d; name = bad)
+        expect_schema_invalid(m, r"Dataset\s+/(name|path): pattern")
     end
-    m = _sim_meta()
-    d = outputs_model(m, "Plan").datasets[1]
-    outputs_model(m, "Plan").datasets[1] = _with(d; meta = "a/b")
-    expect_schema_invalid(m, r"/meta: not")
 end
 
 @testset "outputs document: simulation presence follows the document" begin
@@ -571,13 +571,20 @@ end
         edit_dataset(m, "model", 1; axes = [d.axes[1], "Nope", d.axes[3]]),
         r"uses axis \"Nope\" absent from the model axes",
     )
-    path = outputs_fixture_with(raw -> (_raw_ds(raw)["container"] = ""), "single")
-    expect_schema_invalid(path, r"/container: enum")
+    expect_schema_invalid(
+        edit_dataset(single(), "model", 1; qualifiers = Dict("Bound" => "upper")),
+        r"DatasetQualifiers\s+/Bound: pattern",
+    )
+    # An IS annotation value is a scalar, so an array value needs the raw JSON.
+    path = outputs_fixture_with(
+        raw -> (_raw_ds(raw)["annotations"]["rank"] = [1]),
+        "single",
+    )
+    expect_schema_invalid(path, r"/annotations/rank: not")
     expect_schema_invalid(
         edit_dataset(single(), "model", 1; units = "kg/s"),
         r"/units: const",
     )
-    expect_schema_invalid(edit_dataset(single(), "model", 1; meta = "a__b"), r"/meta: not")
     expect_schema_invalid(
         edit_dataset(single(), "model", 2; dtype = "i64", fill_value = 1.5),
         r"/fill_value: type",
@@ -646,29 +653,11 @@ end
     @test IS.validate_document(m) === nothing
 end
 
-@testset "validate_document: two datasets do not share a path" begin
-    single() = IS.read_outputs_document(outputs_fixture("single"))
-    m = single()
-    d = outputs_model(m, "model").datasets[1]
-    other = _with(
-        d;
-        component_type = "",
-        meta = "Compressor",
-        axes = ["execution", "horizon"],
-        chunks = [1, 48],
-    )
-    @test IS.dataset_key(other) != IS.dataset_key(d)
-    push!(outputs_model(m, "model").datasets, other)
-    _expect_invalid(
-        m,
-        r"model model: datasets .* resolve to the same path \"/model/datasets/FlowVariable__Compressor\"",
-    )
-    m = single()
-    push!(
-        outputs_model(m, "model").datasets,
-        _with(other; meta = "Other"),
-    )
-    @test IS.validate_document(m) === nothing
+@testset "outputs: dataset names are unique in a model" begin
+    doc = IS.read_outputs_document(outputs_fixture("single"))
+    datasets = IS.get_datasets(outputs_model(doc, "model"))
+    push!(datasets, first(datasets))
+    @test_throws r"model.*FlowVariable__Compressor" IS.validate_document(doc)
 end
 
 @testset "validate_document: realized values with extreme horizon durations" begin
@@ -769,6 +758,26 @@ end
     expect_schema_invalid(path, r"base_reference")
 end
 
+@testset "outputs: an old-shape dataset does not decode" begin
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["datasets"][1]["meta"] = ""
+    end
+    expect_schema_invalid(path, r"meta")
+end
+
+@testset "outputs: the other old-shape fields do not decode" begin
+    for field in ("container", "component_type")
+        path = outputs_fixture_with("single") do raw
+            _raw_ds(raw)[field] = "Compressor"
+        end
+        expect_schema_invalid(path, Regex(field))
+    end
+    path = outputs_fixture_with("single") do raw
+        _raw_axis(raw, "component")["columns"][1]["has_ids"] = true
+    end
+    expect_schema_invalid(path, r"/axes/\d/columns/0/has_ids: schema")
+end
+
 @testset "validate_document: attachment rules" begin
     a = IS.OutputAttachment(; name = "factors", format = "test_format", format_version = 1)
     single() = IS.read_outputs_document(outputs_fixture("single"))
@@ -790,4 +799,135 @@ end
         )
     end
     IS.validate_document(_set_entry(single(), "model"; attachments = [a]))
+end
+
+const _RULE_UUID = "11111111-2222-3333-4444-555555555555"
+
+# A document with one model, `model`, that has `axes` and `datasets`.
+function _rule_doc(axes::Vector{IS.OutputAxis}, datasets::Vector{IS.OutputDataset})
+    model = IS.OutputsModel(;
+        name = "model", model_type = "emulation", source_data_uuid = _RULE_UUID,
+        supports_realized_values_post_calculation = false,
+        settings = Dict{String, Any}(), axes = axes, datasets = datasets,
+    )
+    return IS.OutputsDocument(
+        "single", IS.ProducerInfo("Test", "0.1.0", "julia $VERSION"),
+        Dict(_RULE_UUID => IS.system_bundle_dirname(_RULE_UUID)), [model],
+    )
+end
+
+# A dataset of entry type `entry_type` on `axes`, in storage order.
+function _rule_dataset(name, entry_type, axes...; qualifiers = Dict{String, String}())
+    return IS.dataset_descriptor(
+        name, entry_type, IS.OutputAxis[axes...];
+        quantity_kind = "VolumeFlow", unit_system = IS.NU, natural_units = "m3/s",
+        qualifiers = qualifiers,
+    )
+end
+
+_compressor_axis(n, subset = "") =
+    IS.ComponentAxis([IS.ComponentAxisColumn("Compressor")], n, subset)
+
+_rule_time_axis() = IS.TimeAxis(Dates.DateTime(2024, 1, 1), Dates.Hour(1), 3)
+
+@testset "outputs: same entry type and qualifiers on one axis is rejected" begin
+    axis = _compressor_axis(3)
+    doc = _rule_doc(
+        IS.OutputAxis[axis],
+        [_rule_dataset("A__T__1", "A", axis), _rule_dataset("A__T__2", "A", axis)],
+    )
+    @test_throws ArgumentError IS.validate_document(doc)
+    @test_throws r"model model: datasets A__T__1 and A__T__2 of entry type A .*\(Compressor\), so they share every row" IS.validate_document(
+        doc)
+    # a time axis is part of the signature only, so the rows are still the same
+    time = _rule_time_axis()
+    doc = _rule_doc(
+        IS.OutputAxis[time, axis],
+        [
+            _rule_dataset("A__T__1", "A", time, axis),
+            _rule_dataset("A__T__2", "A", time, axis),
+        ],
+    )
+    @test_throws r"datasets A__T__1 and A__T__2 .*share every row" IS.validate_document(doc)
+    # another entry type, or another column type, gives another dataset
+    pipes = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 3)
+    doc = _rule_doc(
+        IS.OutputAxis[axis, pipes],
+        [
+            _rule_dataset("A__T__1", "A", axis),
+            _rule_dataset("B__T", "B", axis),
+            _rule_dataset("A__Pipe", "A", pipes),
+        ],
+    )
+    @test IS.validate_document(doc) === nothing
+end
+
+@testset "outputs: qualifiers separate datasets on one axis" begin
+    axis = _compressor_axis(3)
+    lower = _rule_dataset("A__T__lb", "A", axis; qualifiers = Dict("bound" => "lower"))
+    upper = _rule_dataset("A__T__ub", "A", axis; qualifiers = Dict("bound" => "upper"))
+    @test IS.validate_document(_rule_doc(IS.OutputAxis[axis], [lower, upper])) === nothing
+    again = _rule_dataset("A__T__ub2", "A", axis; qualifiers = Dict("bound" => "upper"))
+    @test_throws r"datasets A__T__ub and A__T__ub2 of entry type A" IS.validate_document(
+        _rule_doc(IS.OutputAxis[axis], [lower, upper, again]))
+end
+
+@testset "outputs: datasets with no entity axis must differ" begin
+    time = _rule_time_axis()
+    port = IS.LabelAxis("port", ["in", "out"])
+    axes = IS.OutputAxis[time, port]
+    a = _rule_dataset("Converged__1", "Converged", time)
+    b = _rule_dataset("Converged__2", "Converged", time)
+    @test_throws ArgumentError IS.validate_document(_rule_doc(axes, [a, b]))
+    @test_throws r"model model: datasets Converged__1 and Converged__2 of entry type Converged .*no component or aggregate axis" IS.validate_document(
+        _rule_doc(axes, [a, b]))
+    # a label axis does not tell rows apart
+    c = _rule_dataset("Converged__port_1", "Converged", time, port)
+    d = _rule_dataset("Converged__port_2", "Converged", time, port)
+    @test_throws r"Converged__port_1 and Converged__port_2 .*no component or aggregate axis" IS.validate_document(
+        _rule_doc(axes, [c, d]))
+    # another signature, other qualifiers, or another entry type does
+    @test IS.validate_document(_rule_doc(axes, [a, c])) === nothing
+    q = _rule_dataset(
+        "Converged__q",
+        "Converged",
+        time;
+        qualifiers = Dict("power" => "active"),
+    )
+    @test IS.validate_document(_rule_doc(axes, [a, q])) === nothing
+    @test IS.validate_document(
+        _rule_doc(axes, [a, _rule_dataset("Iterations", "Iterations", time)]),
+    ) === nothing
+end
+
+@testset "outputs: component column types of a dataset" begin
+    plan = outputs_model(_sim_meta(), "Plan")
+    d = IS.get_dataset(plan, "CompressorReserveVariable__CompressorReserve__Reserve_Up")
+    @test IS.get_axis_names(d) == ["execution", "CompressorReserve__Compressor", "horizon"]
+    @test IS.component_column_types(plan, d) == [["CompressorReserve", "Compressor"]]
+    @test IS.axis_signature(plan, d) ==
+          ["execution", "component:CompressorReserve,Compressor", "horizon"]
+    # one entry per component axis in axis order; the signature drops the subsets
+    time = _rule_time_axis()
+    compressors = _compressor_axis(3, "a")
+    port = IS.LabelAxis("port", ["in", "out"])
+    groups = IS.AggregateAxis("pipe_groups", 2, "x")
+    reserves = IS.ComponentAxis(
+        [IS.ComponentAxisColumn("CompressorReserve"), IS.ComponentAxisColumn("Compressor")],
+        4,
+    )
+    all_kinds = _rule_dataset("All", "All", time, compressors, port, groups, reserves)
+    doc = _rule_doc(IS.OutputAxis[time, compressors, port, groups, reserves], [all_kinds])
+    model = only(IS.get_models(doc))
+    @test IS.component_column_types(model, all_kinds) ==
+          [["Compressor"], ["CompressorReserve", "Compressor"]]
+    @test IS.axis_signature(model, all_kinds) == [
+        "time",
+        "component:Compressor",
+        "label:port",
+        "aggregate:pipe_groups",
+        "component:CompressorReserve,Compressor",
+    ]
+    @test IS.component_column_types(model, _rule_dataset("Flag", "Flag", time)) ==
+          Vector{String}[]
 end
