@@ -63,7 +63,7 @@ end
 "Return the table names of the model `model_name`."
 function list_tables(reader::OutputsReader, model_name::AbstractString)
     return String[
-        table.name for table in _find_model(reader.document, model_name).tables
+        table.name for table in get_tables(_find_model(reader.document, model_name))
     ]
 end
 
@@ -111,11 +111,22 @@ function _read_axis_data(
     axis::ComponentAxis,
 )
     g = f[axis_group(model_name, axis)]
-    if !haskey(g, "ids")
-        throw(ArgumentError("model $model_name: axis $name has no ids HDF5 dataset"))
+    for dataset_name in ("ids", "labels")
+        if !haskey(g, dataset_name)
+            throw(
+                ArgumentError(
+                    "model $model_name: axis $name has no $dataset_name HDF5 dataset",
+                ),
+            )
+        end
     end
-    # `validate_components` checks the stored shape against the axis and names the model and axis.
-    return AxisData(read(g["ids"]), read(g["labels"]), Dates.DateTime[])
+    # `validate_components` checks the stored shape against the axis.
+    try
+        return AxisData(read(g["ids"]), read(g["labels"]))
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(ArgumentError("model $model_name: axis $name: $(e.msg)"))
+    end
 end
 
 function _read_axis_data(
@@ -161,10 +172,11 @@ function _read_axis_data(
 end
 
 """
-Return the `AxisData` stored for the axis `name` of the model `model_name`. A time or
-execution axis gives its stored timestamps, a component axis gives its ids and labels, an
+Return the `AbstractAxisData` stored for the axis `name` of the model `model_name`. A time
+or execution axis gives its stored timestamps, a component axis gives its ids and labels, an
 aggregate axis gives an `AggregateAxisData`, and a horizon or label axis gives an empty
-`AxisData`.
+`AxisData`. Throw `ArgumentError` that names the model and the axis when a stored HDF5
+dataset of a component or aggregate axis is missing or its data breaks a rule of its type.
 """
 function read_axis_data(
     reader::OutputsReader,
@@ -222,7 +234,7 @@ function _check_stored(
             ),
         )
     end
-    dtype = dataset.dtype
+    dtype = get_dtype(dataset)
     storage = _DTYPES[dtype][1]
     if eltype(h5_dataset) != storage
         throw(
@@ -251,7 +263,7 @@ function read_dataset(
     dataset_name::AbstractString;
     execution = Colon(),
 )
-    dtype = _find_dataset(_find_model(reader.document, model_name), dataset_name).dtype
+    dtype = get_dtype(_find_dataset(_find_model(reader.document, model_name), dataset_name))
     return read_dataset(
         _decoded_type(dtype),
         reader,
@@ -278,10 +290,10 @@ function read_dataset(
 ) where {T}
     model = _find_model(reader.document, model_name)
     dataset = _find_dataset(model, dataset_name)
-    if _decoded_type(dataset.dtype) !== T
+    if _decoded_type(get_dtype(dataset)) !== T
         throw(
             ArgumentError(
-                "model $model_name: dataset $dataset_name has dtype $(dataset.dtype), not element type $T",
+                "model $model_name: dataset $dataset_name has dtype $(get_dtype(dataset)), not element type $T",
             ),
         )
     end
@@ -327,7 +339,7 @@ function read_table(
     end
     return NamedTuple{Tuple(Symbol(column.name) for column in table.columns)}(
         Tuple(
-            _decode(_decoded_type(column.dtype), v) for
+            _decode(_decoded_type(get_dtype(column)), v) for
             (column, v) in zip(table.columns, column_values)
         ),
     )

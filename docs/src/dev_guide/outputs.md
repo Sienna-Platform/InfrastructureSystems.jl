@@ -168,6 +168,7 @@ Its name is lower snake case.
 A subset (`IS.AggregateAxis(name, length, subset)`) makes the axis name `name__subset`.
 The producer gives an `IS.AggregateAxisData` for it: one label per row, and the ids and the type names of the members of each row.
 Every row has at least one member, and the members of one row may have different types.
+Every label is non-empty and no two rows of one axis have the same label, because readers use the labels as column names.
 `IS.validate_components` resolves each member id in the system and compares the type name of the entity with the stored member type.
 
 ```julia

@@ -144,7 +144,7 @@ _signature_part(axis::AggregateAxis) = string("aggregate:", axis.name)
 _dataset_dims(axes::Vector{OutputAxis}) = reverse(Int[axis_length(axis) for axis in axes])
 
 function _find_table(doc::OutputsDocument, model_name::AbstractString, name::AbstractString)
-    tables = _find_model(doc, model_name).tables
+    tables = get_tables(_find_model(doc, model_name))
     i = findfirst(table -> table.name == name, tables)
     if isnothing(i)
         throw(ArgumentError("model $model_name: no table $name"))
@@ -179,7 +179,7 @@ _has_simulation(::Simulation.NoSimulation) = false
 """
 Return the `Simulation.SimulationParams` of the document. Throw an error when absent.
 """
-get_simulation(doc::OutputsDocument) = _get_simulation(doc.simulation, doc.kind)
+get_simulation(doc::OutputsDocument) = _get_simulation(doc.simulation, get_kind(doc))
 
 _get_simulation(simulation::Simulation.SimulationParams, ::String) = simulation
 
@@ -224,12 +224,12 @@ Return the document `doc` with `status` (and optionally `created_at`) replaced.
 function with_status(
     doc::OutputsDocument,
     status::Simulation.RunStatus.Value;
-    created_at::TimeZones.ZonedDateTime = doc.created_at,
+    created_at::TimeZones.ZonedDateTime = get_created_at(doc),
 )
     return OutputsDocument(
-        doc.schema_version,
-        doc.kind,
-        doc.producer,
+        get_schema_version(doc),
+        get_kind(doc),
+        get_producer(doc),
         created_at,
         status,
         doc.systems,

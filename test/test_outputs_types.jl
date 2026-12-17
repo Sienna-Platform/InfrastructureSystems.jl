@@ -70,6 +70,39 @@ end
     @test with_sim.simulation.num_steps == 2
 end
 
+@testset "outputs types: document, producer, model, dataset, and column accessors" begin
+    column = IS.OutputColumn("execution", "i32")
+    dataset = IS.OutputDataset(
+        "pipe_flow", "FlowVariable", Dict{String, String}(),
+        Dict{String, IS.AnnotationValue}(), ["time"], "f32", "NaN",
+        "VolumeFlow", IS.NU, "m3/s", [3], ["shuffle", "deflate:5"],
+    )
+    model = IS.OutputsModel(;
+        name = "model", model_type = "emulation", source_data_uuid = "u",
+        supports_realized_values_post_calculation = false,
+        settings = Dict{String, Any}(), axes = IS.OutputAxis[], datasets = [dataset],
+        tables = [IS.OutputTable("stats", 2, [column])],
+    )
+    utc = IS.TimeZones.TimeZone("UTC")
+    doc = IS.OutputsDocument(
+        "0.0.9", "single", IS.ProducerInfo("Example", "1.2.3", "julia 1.11.4"),
+        IS.TimeZones.ZonedDateTime(2024, 1, 2, 3, utc), IS.Simulation.RunStatus.RUNNING,
+        Dict("u" => "system-u"), IS.Simulation.NoSimulation(), [model],
+    )
+    @test IS.get_schema_version(doc) == "0.0.9"
+    @test IS.get_kind(doc) == "single"
+    @test IS.get_created_at(doc) == IS.TimeZones.ZonedDateTime(2024, 1, 2, 3, utc)
+    producer = IS.get_producer(doc)
+    @test IS.get_package(producer) == "Example"
+    @test IS.get_version(producer) == "1.2.3"
+    @test IS.get_runtime(producer) == "julia 1.11.4"
+    @test IS.get_name.(IS.get_tables(model)) == ["stats"]
+    @test IS.get_dtype(dataset) == "f32"
+    @test IS.get_fill_value(dataset) == "NaN"
+    @test IS.get_filters(dataset) == ["shuffle", "deflate:5"]
+    @test IS.get_dtype(column) == "i32"
+end
+
 @testset "outputs types: attachments" begin
     a = IS.OutputAttachment(; name = "factors", format = "test_format", format_version = 1)
     @test IS.get_name(a) == "factors"

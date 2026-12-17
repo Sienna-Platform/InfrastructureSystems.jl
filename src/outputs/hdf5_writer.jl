@@ -55,7 +55,9 @@ Per-axis data of an aggregate axis: one label per row and the members of each ro
 has the members `member_ids[member_offsets[k] + 1:member_offsets[k + 1]]`, with the entity
 type names in `member_types` at the same positions. `member_offsets` has one more entry than
 `labels`, starts at 0, and increases strictly, because every row has a member. A row names
-each member id once; two rows may share a member.
+each member id once; two rows may share a member. Every label is non-empty and no two rows
+have the same label, because readers use the labels as column names. Throw `ArgumentError`
+that names the rows when the data breaks one of these rules.
 """
 struct AggregateAxisData <: AbstractAxisData
     labels::Vector{String}
@@ -69,60 +71,88 @@ struct AggregateAxisData <: AbstractAxisData
         member_offsets::Vector{Int64},
         member_types::Vector{String},
     )
-        n = length(labels)
-        if length(member_offsets) != n + 1
+        _check_aggregate_rows(labels, member_ids, member_offsets, member_types)
+        return new(labels, member_ids, member_offsets, member_types)
+    end
+end
+
+# The rules of `AggregateAxisData`. The constructor checks them, and the writer checks them
+# again, because the vectors stay writable after construction.
+function _check_aggregate_rows(
+    labels::Vector{String},
+    member_ids::Vector{Int64},
+    member_offsets::Vector{Int64},
+    member_types::Vector{String},
+)
+    n = length(labels)
+    if length(member_offsets) != n + 1
+        throw(
+            ArgumentError(
+                "member_offsets has $(length(member_offsets)) entries, expected $(n + 1) for $n labels",
+            ),
+        )
+    end
+    if !iszero(first(member_offsets))
+        throw(
+            ArgumentError(
+                "the first member offset is $(first(member_offsets)), expected 0",
+            ),
+        )
+    end
+    for k in 1:n
+        if member_offsets[k + 1] <= member_offsets[k]
             throw(
                 ArgumentError(
-                    "member_offsets has $(length(member_offsets)) entries, expected $(n + 1) for $n labels",
+                    "member offsets must be strictly increasing: row $k (label $(labels[k])) has no members, offsets $(member_offsets[k]) and $(member_offsets[k + 1])",
                 ),
             )
         end
-        if first(member_offsets) != 0
-            throw(
-                ArgumentError(
-                    "the first member offset is $(first(member_offsets)), expected 0",
-                ),
-            )
-        end
-        for k in 1:n
-            if member_offsets[k + 1] <= member_offsets[k]
+    end
+    if last(member_offsets) != length(member_ids) ||
+       length(member_ids) != length(member_types)
+        throw(
+            ArgumentError(
+                "the last member offset is $(last(member_offsets)) with $(length(member_ids)) member ids and $(length(member_types)) member types; all three must be equal",
+            ),
+        )
+    end
+    seen = Set{Int64}()
+    for k in 1:n
+        empty!(seen)
+        for id in view(member_ids, (member_offsets[k] + 1):member_offsets[k + 1])
+            if id in seen
                 throw(
                     ArgumentError(
-                        "member offsets must be strictly increasing: row $k (label $(labels[k])) has no members, offsets $(member_offsets[k]) and $(member_offsets[k + 1])",
+                        "row $k (label $(labels[k])) repeats member id $id",
                     ),
                 )
             end
+            push!(seen, id)
         end
-        if last(member_offsets) != length(member_ids) ||
-           length(member_ids) != length(member_types)
+    end
+    row_of_label = Dict{String, Int}()
+    sizehint!(row_of_label, n)
+    for (k, label) in enumerate(labels)
+        if isempty(label)
+            throw(ArgumentError("row $k has an empty label"))
+        end
+        if haskey(row_of_label, label)
             throw(
                 ArgumentError(
-                    "the last member offset is $(last(member_offsets)) with $(length(member_ids)) member ids and $(length(member_types)) member types; all three must be equal",
+                    "rows $(row_of_label[label]) and $k have the same label \"$label\"",
                 ),
             )
         end
-        seen = Set{Int64}()
-        for k in 1:n
-            empty!(seen)
-            for id in view(member_ids, (member_offsets[k] + 1):member_offsets[k + 1])
-                if id in seen
-                    throw(
-                        ArgumentError(
-                            "row $k (label $(labels[k])) repeats member id $id",
-                        ),
-                    )
-                end
-                push!(seen, id)
-            end
-        end
-        return new(labels, member_ids, member_offsets, member_types)
+        row_of_label[label] = k
     end
+    return
 end
 
 """
 Return the `AggregateAxisData` of an aggregate axis from one label, one vector of member ids,
 and one vector of member type names for each row. Throw `ArgumentError` when a row has no
-member or has different numbers of ids and types.
+member, has different numbers of ids and types, or breaks another rule of
+`AggregateAxisData`.
 """
 function AggregateAxisData(
     labels::Vector{String},
@@ -145,16 +175,18 @@ function AggregateAxisData(
             )
         end
     end
-    offsets = Int64[0]
-    for row in members
-        push!(offsets, last(offsets) + length(row))
+    offsets = Vector{Int64}(undef, length(labels) + 1)
+    offsets[1] = 0
+    for k in eachindex(members)
+        offsets[k + 1] = offsets[k] + length(members[k])
     end
-    return AggregateAxisData(
-        labels,
-        reduce(vcat, members; init = Int64[]),
-        offsets,
-        reduce(vcat, member_types; init = String[]),
-    )
+    member_ids = Vector{Int64}(undef, last(offsets))
+    flat_types = Vector{String}(undef, last(offsets))
+    for k in eachindex(members)
+        copyto!(member_ids, offsets[k] + 1, members[k], 1, length(members[k]))
+        copyto!(flat_types, offsets[k] + 1, member_types[k], 1, length(member_types[k]))
+    end
+    return AggregateAxisData(labels, member_ids, offsets, flat_types)
 end
 
 "Return the labels of the `AggregateAxisData`."
@@ -262,6 +294,14 @@ function _check_axis_data(
     axis::AggregateAxis,
     data::AggregateAxisData,
 )
+    try
+        _check_aggregate_rows(
+            data.labels, data.member_ids, data.member_offsets, data.member_types,
+        )
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(ArgumentError("model $model_name: axis \"$name\": $(e.msg)"))
+    end
     n = axis_length(axis)
     if length(data.labels) != n
         throw(
@@ -312,7 +352,7 @@ function _check_axis_data(
 end
 
 # The schema's rule for a component type name.
-const _TYPE_NAME_PATTERN = r"^[A-Z][A-Za-z0-9]*$"
+const _TYPE_NAME_PATTERN = r"\A[A-Z][A-Za-z0-9]*\z"
 
 # The rows of a component or aggregate axis as id vectors, in axis order: the ids of a
 # component row, the sorted member ids of an aggregate row. `row_of` maps each row to its
@@ -528,7 +568,7 @@ function _create_dataset!(
     dataset::OutputDataset,
     model::OutputsModel,
 )
-    T = _DTYPES[dataset.dtype][1]
+    T = _DTYPES[get_dtype(dataset)][1]
     dataset_axes = _dataset_axes(model, dataset)
     dims = _dataset_dims(dataset_axes)
     pos = findfirst(is_append_axis, dataset_axes)
@@ -542,7 +582,7 @@ function _create_dataset!(
     end
     # The schema accepts only `shuffle` and `deflate:L` names.
     filters = HDF5.Filters.Filter[]
-    for filter_name in dataset.filters
+    for filter_name in get_filters(dataset)
         if filter_name == "shuffle"
             push!(filters, HDF5.Filters.Shuffle())
         else
@@ -555,7 +595,7 @@ function _create_dataset!(
         f, dataset_path(model_name, dataset), HDF5.datatype(T),
         HDF5.dataspace(Tuple(dims));
         chunk = Tuple(reverse(dataset.chunks)),
-        fill_value = _parse_fill(T, dataset.fill_value),
+        fill_value = _parse_fill(T, get_fill_value(dataset)),
         filters,
     )
     return (model_name, dataset.name) =>
@@ -580,10 +620,10 @@ function _create_h5(
             for dataset in model.datasets
                 push!(records, _create_dataset!(f, model_name, dataset, model))
             end
-            for table in model.tables
+            for table in get_tables(model)
                 g = HDF5.create_group(f, table_group(model_name, table))
                 for column in table.columns
-                    T = _column_storage_type(column.dtype)
+                    T = _column_storage_type(get_dtype(column))
                     HDF5.create_dataset(
                         g,
                         column.name,
@@ -781,7 +821,7 @@ function write_table!(
             )
         end
         w.file[string(table_group(model_name, table), "/", column.name)][:] =
-            convert(Array{_column_storage_type(column.dtype)}, v)
+            convert(Array{_column_storage_type(get_dtype(column))}, v)
     end
     push!(w.tables_written, (String(model_name), String(table_name)))
     return
@@ -853,7 +893,7 @@ function _unwritten(w::OutputsWriter)
             )
         end
     end
-    for model in w.document.models, table in model.tables
+    for model in w.document.models, table in get_tables(model)
         model_name = model.name
         if !((model_name, table.name) in w.tables_written)
             push!(missing_, "model $model_name: table $(table.name) was never written")

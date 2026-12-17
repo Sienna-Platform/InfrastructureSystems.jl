@@ -246,6 +246,27 @@ end
         axis_data = ad)
 end
 
+@testset "outputs writer: a value that JSON cannot hold fails before any file exists" begin
+    m = _single_meta()
+    ad = simulation_axis_data(m)
+    with_annotation(value) =
+        d -> _with(d; annotations = Dict{String, IS.AnnotationValue}("weight" => value))
+    for (f, message) in (
+        (d -> _with(d; fill_value = NaN), "fill_value is NaN"),
+        (d -> _with(d; fill_value = -Inf), "fill_value is -Inf"),
+        (with_annotation(NaN), "annotation \"weight\" is NaN"),
+        (with_annotation(Inf), "annotation \"weight\" is Inf"),
+    )
+        bad = _with_dataset(m, f)
+        expected = "model model: dataset $_NAME: $message"
+        @test_throws ArgumentError IS.validate_document(bad)
+        @test_throws expected IS.validate_document(bad)
+        dir = joinpath(mktempdir(), "out")
+        @test_throws expected IS.open_outputs_writer(dir, bad; axis_data = ad)
+        @test !ispath(dir)
+    end
+end
+
 @testset "outputs writer: axis timestamps follow the declared step" begin
     sim = IS.read_outputs_document(outputs_fixture("simulation"))
     for (m, model, key) in (

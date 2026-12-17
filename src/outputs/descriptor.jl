@@ -27,8 +27,30 @@ const _SNAKE_NAME_REGEX = r"\A[a-z][a-z0-9_]*\z"
 
 _annotation_value(x::AbstractString, ::AbstractString, ::AbstractString) = String(x)
 _annotation_value(x::Bool, ::AbstractString, ::AbstractString) = x
-_annotation_value(x::Integer, ::AbstractString, ::AbstractString) = Int64(x)
-_annotation_value(x::AbstractFloat, ::AbstractString, ::AbstractString) = Float64(x)
+
+function _annotation_value(x::Integer, name::AbstractString, key::AbstractString)
+    if !(typemin(Int64) <= x <= typemax(Int64))
+        throw(
+            ArgumentError(
+                "dataset $name: annotation \"$key\" has the value $x, which is outside the Int64 range",
+            ),
+        )
+    end
+    return Int64(x)
+end
+
+# JSON has no NaN or infinity.
+function _annotation_value(x::AbstractFloat, name::AbstractString, key::AbstractString)
+    value = Float64(x)
+    if !isfinite(value)
+        throw(
+            ArgumentError(
+                "dataset $name: annotation \"$key\" has the value $x, which is not a finite Float64",
+            ),
+        )
+    end
+    return value
+end
 
 function _annotation_value(x, name::AbstractString, key::AbstractString)
     throw(
@@ -44,7 +66,8 @@ one path segment: not empty, not `.` or `..`, and without a slash or backslash.
 `entry_type` names the producer's type for the values. `axes` gives the axes of the dataset
 in storage order. `qualifiers` maps lower snake case keys to string values that tell apart
 datasets of one entry type on the same rows. `annotations` maps keys to string, number, or
-boolean values that only the readers of one convention use. `unit_system` is `IS.SU`,
+boolean values that only the readers of one convention use; a number is a finite float or
+an integer in the `Int64` range. `unit_system` is `IS.SU`,
 `IS.CU`, or `IS.NU`; `natural_units` gives the `allowed_units` entry (for example `"rad"`)
 and is required only for `IS.NU`. The chunk size is 1 on an append axis and at least 1 on
 every axis. A chunk holds at most `MAX_CHUNK_BYTES`: the axes that `shrinks_first` marks
@@ -56,7 +79,7 @@ function dataset_descriptor(
     entry_type::AbstractString,
     axes::Vector{<:OutputAxis};
     quantity_kind::AbstractString,
-    unit_system,
+    unit_system::AbstractUnitSystem,
     natural_units::AbstractString = "",
     qualifiers::AbstractDict{<:AbstractString, <:AbstractString} = Dict{String, String}(),
     annotations::AbstractDict{<:AbstractString} = Dict{String, AnnotationValue}(),

@@ -242,13 +242,13 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
     _check_same_entry_type(model)
     _check_unique(
         "model $model_name: duplicate table name",
-        (table.name for table in model.tables),
+        (table.name for table in get_tables(model)),
     )
     _check_unique(
         "model $model_name: duplicate attachment name",
         (attachment.name for attachment in model.attachments),
     )
-    for table in model.tables
+    for table in get_tables(model)
         _check_unique(
             "model $model_name: table $(table.name) has a duplicate column name",
             (column.name for column in table.columns),

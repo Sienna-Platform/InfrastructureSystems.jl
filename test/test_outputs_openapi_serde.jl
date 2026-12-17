@@ -105,12 +105,29 @@ end
     @test typeof(simulation.status) == IS.Simulation.RunStatus.Value
 end
 
-@testset "outputs serde: a fill_value above Int64 reads as Float64" begin
-    path = outputs_fixture_with("simulation") do raw
-        raw["models"][1]["datasets"][1]["fill_value"] = 100000000000000000000
+@testset "outputs serde: reading an integer outside the Int64 range is an error" begin
+    where_ = "model model: dataset FlowVariable__Compressor"
+    for value in (big(typemax(Int64)) + 1, big(typemin(Int64)) - 1)
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["fill_value"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: fill_value is $value, which is outside the Int64 range" IS.read_outputs_document(
+            path)
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["annotations"]["weight"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: annotation \"weight\" is $value, which is outside the Int64 range" IS.read_outputs_document(
+            path)
     end
-    dataset = _decode_file(path).models[1].datasets[1]
-    @test dataset.fill_value === 1.0e20
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["datasets"][1]["annotations"]["weight"] = typemax(Int64)
+        raw["models"][1]["datasets"][1]["annotations"]["floor"] = typemin(Int64)
+    end
+    dataset = first(IS.get_datasets(outputs_model(IS.read_outputs_document(path), "model")))
+    @test IS.get_annotations(dataset)["weight"] === typemax(Int64)
+    @test IS.get_annotations(dataset)["floor"] === typemin(Int64)
 end
 
 @testset "outputs serde: qualifiers and annotations keep their value types" begin
@@ -134,10 +151,6 @@ end
     for (key, value) in annotations
         @test IS.get_annotations(back)[key] === value
     end
-    path = outputs_fixture_with("single") do raw
-        raw["models"][1]["datasets"][1]["annotations"]["big"] = 100000000000000000000
-    end
-    @test IS.get_annotations(_decode_file(path).models[1].datasets[1])["big"] === 1.0e20
 end
 
 @testset "outputs serde: attachments round trip" begin

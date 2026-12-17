@@ -84,8 +84,36 @@ function _wire_duration(where_::AbstractString, field::AbstractString, period::D
     end
 end
 
-_fill_value(value::Union{String, Bool, Int64, Float64}) = value
-_fill_value(value::Real) = Float64(value)
+# JSON reads an integer outside the Int64 range as a `BigInt`, which no IS field holds.
+function _wire_integer(
+    value::Integer,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    field::AbstractString,
+)
+    if !(typemin(Int64) <= value <= typemax(Int64))
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name: $field is $value, which is outside the Int64 range",
+            ),
+        )
+    end
+    return Int64(value)
+end
+
+_fill_value(value::String, ::AbstractString, ::AbstractString) = value
+_fill_value(value::Bool, ::AbstractString, ::AbstractString) = value
+_fill_value(value::Int64, ::AbstractString, ::AbstractString) = value
+_fill_value(value::Float64, ::AbstractString, ::AbstractString) = value
+_fill_value(value::AbstractFloat, ::AbstractString, ::AbstractString) = Float64(value)
+
+function _fill_value(
+    value::Integer,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+)
+    return _wire_integer(value, model_name, dataset_name, "fill_value")
+end
 
 function _check_axis_group(model_name, axis::OutputAxis, group::AbstractString)
     expected = axis_group(model_name, axis)
@@ -193,15 +221,40 @@ function _annotations_to_openapi(annotations::Dict{String, AnnotationValue})
     )
 end
 
+# JSON has no NaN or infinity.
+_has_json_form(::Union{String, Int64, Bool}) = true
+_has_json_form(x::Float64) = isfinite(x)
+
+function _check_json_values(dataset::OutputDataset, model_name::AbstractString)
+    for (key, value) in dataset.annotations
+        if !_has_json_form(value)
+            throw(
+                ArgumentError(
+                    "model $model_name: dataset $(dataset.name): annotation \"$key\" is $value, which JSON cannot hold",
+                ),
+            )
+        end
+    end
+    if !_has_json_form(get_fill_value(dataset))
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $(dataset.name): fill_value is $(get_fill_value(dataset)), which JSON cannot hold; a float dataset takes a finite number or the string \"NaN\"",
+            ),
+        )
+    end
+    return
+end
+
 function to_openapi(dataset::OutputDataset, model_name::AbstractString)
+    _check_json_values(dataset, model_name)
     return InfrastructureOutputSchemas.Dataset(;
         name = dataset.name,
         entry_type = dataset.entry_type,
         qualifiers = _qualifiers_to_openapi(dataset.qualifiers),
         annotations = _annotations_to_openapi(dataset.annotations),
         axes = dataset.axes,
-        dtype = InfrastructureOutputSchemas.DatasetDtype(dataset.dtype),
-        fill_value = dataset.fill_value,
+        dtype = InfrastructureOutputSchemas.DatasetDtype(get_dtype(dataset)),
+        fill_value = get_fill_value(dataset),
         quantity_kind = dataset.quantity_kind,
         unit_system = InfrastructureOutputSchemas.UnitSystem(
             unit_system_name(dataset.unit_system),
@@ -209,7 +262,7 @@ function to_openapi(dataset::OutputDataset, model_name::AbstractString)
         units = dataset.units,
         layout = InfrastructureOutputSchemas.DatasetLayout(;
             chunks = dataset.chunks,
-            filters = dataset.filters,
+            filters = get_filters(dataset),
         ),
         path = dataset_path(model_name, dataset),
     )
@@ -219,7 +272,7 @@ function to_openapi(column::OutputColumn)
     quantity_kind, unit_system, units = _column_units(column.unit_info)
     return InfrastructureOutputSchemas.Column(;
         name = column.name,
-        dtype = InfrastructureOutputSchemas.TableDtype(column.dtype),
+        dtype = InfrastructureOutputSchemas.TableDtype(get_dtype(column)),
         quantity_kind = quantity_kind,
         unit_system = unit_system,
         units = units,
@@ -258,7 +311,7 @@ function to_openapi(model::OutputsModel)
         ],
         datasets = [to_openapi(dataset, model.name) for dataset in model.datasets],
         tables = _absent_if_empty([
-            to_openapi(table, model.name) for table in model.tables
+            to_openapi(table, model.name) for table in get_tables(model)
         ]),
         attachments = _absent_if_empty([
             to_openapi(attachment) for attachment in model.attachments
@@ -268,9 +321,9 @@ end
 
 function to_openapi(producer::ProducerInfo)
     return InfrastructureOutputSchemas.ProducerInfo(;
-        package = producer.package,
-        version = producer.version,
-        runtime = producer.runtime,
+        package = get_package(producer),
+        version = get_version(producer),
+        runtime = get_runtime(producer),
     )
 end
 
@@ -289,10 +342,10 @@ end
 
 function to_openapi(doc::OutputsDocument)
     return InfrastructureOutputSchemas.OutputsDocument(;
-        schema_version = doc.schema_version,
-        kind = doc.kind,
-        producer = to_openapi(doc.producer),
-        created_at = doc.created_at,
+        schema_version = get_schema_version(doc),
+        kind = get_kind(doc),
+        producer = to_openapi(get_producer(doc)),
+        created_at = get_created_at(doc),
         status = InfrastructureOutputSchemas.RunStatus(string(doc.status)),
         systems = InfrastructureOutputSchemas.OutputsDocumentSystems(;
             additional_properties = doc.systems,
@@ -383,21 +436,45 @@ _qualifiers_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) = Dict{String
 _qualifiers_from_openapi(qualifiers::InfrastructureOutputSchemas.DatasetQualifiers) =
     Dict{String, String}(qualifiers.additional_properties)
 
-_annotations_from_openapi(::Union{OpenAPI.Runtime.Absent, Nothing}) =
-    Dict{String, AnnotationValue}()
+_annotations_from_openapi(
+    ::Union{OpenAPI.Runtime.Absent, Nothing},
+    ::AbstractString,
+    ::AbstractString,
+) = Dict{String, AnnotationValue}()
 
 function _annotations_from_openapi(
     annotations::InfrastructureOutputSchemas.DatasetAnnotations,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
 )
     return Dict{String, AnnotationValue}(
-        k => _wire_annotation(v) for (k, v) in annotations.additional_properties
+        k => _wire_annotation(v, model_name, dataset_name, k) for
+        (k, v) in annotations.additional_properties
     )
 end
 
-# The schema allows only a string, a number, or a boolean. A JSON integer above Int64 reads
-# as Float64, as `_fill_value` does.
-_wire_annotation(value::AnnotationValue) = value
-_wire_annotation(value::Real) = Float64(value)
+# The schema allows only a string, a number, or a boolean.
+_wire_annotation(value::String, ::AbstractString, ::AbstractString, ::AbstractString) =
+    value
+_wire_annotation(value::Bool, ::AbstractString, ::AbstractString, ::AbstractString) = value
+_wire_annotation(value::Int64, ::AbstractString, ::AbstractString, ::AbstractString) = value
+_wire_annotation(value::Float64, ::AbstractString, ::AbstractString, ::AbstractString) =
+    value
+_wire_annotation(
+    value::AbstractFloat,
+    ::AbstractString,
+    ::AbstractString,
+    ::AbstractString,
+) = Float64(value)
+
+function _wire_annotation(
+    value::Integer,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    key::AbstractString,
+)
+    return _wire_integer(value, model_name, dataset_name, "annotation \"$key\"")
+end
 
 function from_openapi(
     dataset::InfrastructureOutputSchemas.Dataset,
@@ -407,10 +484,10 @@ function from_openapi(
         dataset.name,
         dataset.entry_type,
         _qualifiers_from_openapi(dataset.qualifiers),
-        _annotations_from_openapi(dataset.annotations),
+        _annotations_from_openapi(dataset.annotations, model_name, dataset.name),
         dataset.axes,
         string(dataset.dtype),
-        _fill_value(dataset.fill_value),
+        _fill_value(dataset.fill_value, model_name, dataset.name),
         dataset.quantity_kind,
         _WIRE_UNIT_SYSTEMS[string(dataset.unit_system)],
         dataset.units,

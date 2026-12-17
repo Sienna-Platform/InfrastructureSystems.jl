@@ -103,6 +103,27 @@ end
     @test_throws "ids have size (1, 3)" IS.validate_components(a, "model", data)
 end
 
+@testset "outputs reader: a component axis needs labels of the size of its ids" begin
+    m = IS.read_outputs_document(_SINGLE_JSON)
+    data = _validate_system()
+    dir = mktempdir()
+    IS.write_outputs(dir, m; axis_data = _validate_axis_data(m, data),
+        systems = _bundle_systems(m), values = _all_values(m), tables = _all_tables(m))
+    HDF5.h5open(joinpath(dir, "outputs.h5"), "r+") do f
+        HDF5.delete_object(f, "/model/axes/Compressor/labels")
+    end
+    a = IS.open_outputs_reader(dir)
+    @test_throws ArgumentError IS.read_axis_data(a, "model", "Compressor")
+    @test_throws "model model: axis Compressor has no labels HDF5 dataset" IS.read_axis_data(
+        a, "model", "Compressor")
+    HDF5.h5open(joinpath(dir, "outputs.h5"), "r+") do f
+        f["/model/axes/Compressor/labels"] = fill("x", 1, 3)
+    end
+    @test_throws ArgumentError IS.read_axis_data(a, "model", "Compressor")
+    @test_throws "model model: axis Compressor: ids have size (1, 76) and labels have size (1, 3)" IS.read_axis_data(
+        a, "model", "Compressor")
+end
+
 @testset "outputs validate: stored ids and labels have the declared axis shape" begin
     m = IS.read_outputs_document(_SINGLE_JSON)
     data = _validate_system()
@@ -444,6 +465,10 @@ end
     doc, kwargs = _one_model_writer_args(IS.AggregateAxis("pipe_groups", 1), bad)
     @test_throws r"axis \"pipe_groups\" member type 1 is \"Pipe\{Int\}\"" IS.write_outputs(
         mktempdir(), doc; kwargs...)
+    newline = IS.AggregateAxisData(["g"], [[1]], [["Pipe\n"]])
+    doc, kwargs = _one_model_writer_args(IS.AggregateAxis("pipe_groups", 1), newline)
+    @test_throws r"axis \"pipe_groups\" member type 1 is \"Pipe\n\"" IS.write_outputs(
+        mktempdir(), doc; kwargs...)
 end
 
 @testset "outputs: a missing aggregate axis HDF5 dataset is an error" begin
@@ -708,4 +733,69 @@ end
     )
     @test_throws r"model model: axis pipe_groups: row 1 \(label p1_c1_twin\) repeats member id 1" IS.validate_components(
         reader, "model", data)
+end
+
+@testset "outputs: aggregate labels are not empty and differ between rows" begin
+    @test_throws ArgumentError IS.AggregateAxisData(
+        ["g", "h", "g"], [[1], [2], [3]], [["Pipe"], ["Pipe"], ["Pipe"]])
+    @test_throws r"rows 1 and 3 have the same label \"g\"" IS.AggregateAxisData(
+        ["g", "h", "g"], [[1], [2], [3]], [["Pipe"], ["Pipe"], ["Pipe"]])
+    @test_throws r"row 2 has an empty label" IS.AggregateAxisData(
+        ["g", ""], [[1], [2]], [["Pipe"], ["Pipe"]])
+    @test_throws r"row 1 has an empty label" IS.AggregateAxisData(
+        [""], Int64[1], Int64[0, 1], ["Pipe"])
+    # the reader names the model and the axis of stored labels that break the rule
+    data = _aggregate_system()
+    reader = _aggregate_reader(IS.AggregateAxis("pipe_groups", 2), _aggregate_data(data))
+    _rewrite_axis!(reader, "pipe_groups"; labels = ["p2", "p2"])
+    @test_throws r"model model: axis pipe_groups: rows 1 and 2 have the same label \"p2\"" IS.read_axis_data(
+        reader, "model", "pipe_groups")
+    @test_throws ArgumentError IS.validate_components(reader, "model", data)
+end
+
+@testset "outputs: the writer checks aggregate axis data changed after construction" begin
+    data = _aggregate_system()
+    axis = IS.AggregateAxis("pipe_groups", 2)
+    # a row view written through, so the row names one member twice
+    repeated = _aggregate_data(data)
+    row = IS.get_member_ids(repeated, 1)
+    row[2] = row[1]
+    doc, kwargs = _one_model_writer_args(axis, repeated)
+    dir = joinpath(mktempdir(), "out")
+    @test_throws r"model model: axis \"pipe_groups\": row 1 \(label p1_c1_twin\) repeats member id 1" IS.write_outputs(
+        dir, doc; kwargs...)
+    @test !ispath(dir)
+    # offsets that the caller changed after construction, so row 2 has no members
+    offsets = Int64[0, 2, 3]
+    emptied = IS.AggregateAxisData(
+        ["p1_c1_twin", "p2"], Int64[1, 4, 2], offsets, ["Pipe", "Compressor", "Pipe"])
+    offsets[2] = 3
+    doc, kwargs = _one_model_writer_args(axis, emptied)
+    @test_throws r"model model: axis \"pipe_groups\": member offsets must be strictly increasing: row 2 \(label p2\)" IS.write_outputs(
+        dir, doc; kwargs...)
+    @test !ispath(dir)
+    # a label that the caller changed after construction to the label of another row
+    relabeled = _aggregate_data(data)
+    IS.get_labels(relabeled)[2] = "p1_c1_twin"
+    doc, kwargs = _one_model_writer_args(axis, relabeled)
+    @test_throws r"model model: axis \"pipe_groups\": rows 1 and 2 have the same label \"p1_c1_twin\"" IS.write_outputs(
+        dir, doc; kwargs...)
+    @test !ispath(dir)
+end
+
+# Bytes that the row constructor of `AggregateAxisData` allocates after a warm-up call.
+function _aggregate_constructor_bytes(labels, members, types)
+    IS.AggregateAxisData(labels, members, types)
+    return @allocated IS.AggregateAxisData(labels, members, types)
+end
+
+@testset "outputs: the row constructor of AggregateAxisData allocates once per vector" begin
+    n = 5_000
+    labels = ["g$i" for i in 1:n]
+    members = [Int64[2i - 1, 2i] for i in 1:n]
+    types = [["Pipe", "Compressor"] for _ in 1:n]
+    @test _aggregate_constructor_bytes(labels, members, types) < 1_000_000
+    d = IS.AggregateAxisData(labels, members, types)
+    @test collect(IS.get_member_ids(d, n)) == [2n - 1, 2n]
+    @test collect(IS.get_member_types(d, n)) == ["Pipe", "Compressor"]
 end

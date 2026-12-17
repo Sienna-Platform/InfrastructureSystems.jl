@@ -276,6 +276,41 @@ Return the `systems` of the `OutputsDocument`.
 get_systems(doc::OutputsDocument) = doc.systems
 
 """
+Return the `schema_version` of the `OutputsDocument`.
+"""
+get_schema_version(doc::OutputsDocument) = doc.schema_version
+
+"""
+Return the `kind` of the `OutputsDocument`.
+"""
+get_kind(doc::OutputsDocument) = doc.kind
+
+"""
+Return the `ProducerInfo` of the `OutputsDocument`.
+"""
+get_producer(doc::OutputsDocument) = doc.producer
+
+"""
+Return the `created_at` of the `OutputsDocument`.
+"""
+get_created_at(doc::OutputsDocument) = doc.created_at
+
+"""
+Return the `package` of the `ProducerInfo`.
+"""
+get_package(producer::ProducerInfo) = producer.package
+
+"""
+Return the `version` of the `ProducerInfo`.
+"""
+get_version(producer::ProducerInfo) = producer.version
+
+"""
+Return the `runtime` of the `ProducerInfo`.
+"""
+get_runtime(producer::ProducerInfo) = producer.runtime
+
+"""
 Return the `name` of the `OutputsModel`.
 """
 get_name(model::OutputsModel) = model.name
@@ -315,6 +350,11 @@ get_supports_realized_values_post_calculation(model::OutputsModel) =
 Return the `attachments` of the `OutputsModel`.
 """
 get_attachments(model::OutputsModel) = model.attachments
+
+"""
+Return the `tables` of the `OutputsModel`.
+"""
+get_tables(model::OutputsModel) = model.tables
 
 """
 Return the `name` of the `OutputAttachment`.
@@ -372,6 +412,21 @@ Return the `chunks` of the `OutputDataset`.
 get_chunks(dataset::OutputDataset) = dataset.chunks
 
 """
+Return the `dtype` of the `OutputDataset`.
+"""
+get_dtype(dataset::OutputDataset) = dataset.dtype
+
+"""
+Return the `fill_value` of the `OutputDataset`.
+"""
+get_fill_value(dataset::OutputDataset) = dataset.fill_value
+
+"""
+Return the `filters` of the `OutputDataset`.
+"""
+get_filters(dataset::OutputDataset) = dataset.filters
+
+"""
 Return the `columns` of the `ComponentAxis`.
 """
 get_columns(axis::ComponentAxis) = axis.columns
@@ -400,3 +455,8 @@ get_columns(table::OutputTable) = table.columns
 Return the `name` of the `OutputColumn`.
 """
 get_name(column::OutputColumn) = column.name
+
+"""
+Return the `dtype` of the `OutputColumn`.
+"""
+get_dtype(column::OutputColumn) = column.dtype

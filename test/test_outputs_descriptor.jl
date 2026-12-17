@@ -118,6 +118,27 @@ end
     )
 end
 
+@testset "outputs descriptor: an annotation JSON or Int64 cannot hold is an error" begin
+    function with_weight(value)
+        return IS.dataset_descriptor("flow", "Flow", [_desc_time_axis(3)];
+            quantity_kind = "MassFlowRate", unit_system = IS.SU,
+            annotations = Dict("weight" => value))
+    end
+    for value in (NaN, Inf, -Inf, NaN32, big"1e400")
+        @test_throws ArgumentError with_weight(value)
+        @test_throws r"dataset flow: annotation \"weight\" has the value .+, which is not a finite Float64" with_weight(
+            value)
+    end
+    for value in (typemax(UInt64), Int128(2)^70, -big(2)^80)
+        @test_throws ArgumentError with_weight(value)
+        @test_throws "dataset flow: annotation \"weight\" has the value $value, which is outside the Int64 range" with_weight(
+            value)
+    end
+    @test IS.get_annotations(with_weight(UInt64(5)))["weight"] === Int64(5)
+    @test IS.get_annotations(with_weight(typemin(Int64)))["weight"] === typemin(Int64)
+    @test IS.get_annotations(with_weight(1.5f0))["weight"] === 1.5
+end
+
 @testset "outputs descriptor: chunk is capped at MAX_CHUNK_BYTES" begin
     bytes(c, size) = prod(c) * size
     x, c, h, t = _desc_execution_axis,
