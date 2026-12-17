@@ -141,6 +141,7 @@ struct EnergyInputCurve{
         vom_cost::LinearCurve,
         energy_input_type::EnergyInputType.Value,
     ) where {T, U, Y, P}
+        _check_energy_input_cost_units(Y() * Unitful.hr, P())
         if isnothing(energy_input_cost) == isnothing(energy_input_cost_time_series)
             throw(
                 ArgumentError(
@@ -150,7 +151,6 @@ struct EnergyInputCurve{
                 ),
             )
         end
-        _energy_input_cost_unit_type(Y() * Unitful.hr, P())
         return new{T, U, Y, P}(value_curve, energy_input_cost,
             energy_input_cost_time_series,
             startup_energy_input_offtake, vom_cost, energy_input_type)
@@ -174,7 +174,7 @@ _energy_input_rate_type(energy_input_units::Unitful.Units) =
     typeof(energy_input_units / Unitful.hr)
 
 # The price unit is currency per a unit of the input's own quantity; nothing is converted.
-function _energy_input_cost_unit_type(
+function _check_energy_input_cost_units(
     energy_input_units::Unitful.Units,
     energy_input_cost_units::Unitful.Units,
 )
@@ -182,12 +182,13 @@ function _energy_input_cost_unit_type(
     if Unitful.dimension(energy_input_cost_units) != expected
         throw(
             ArgumentError(
-                "energy_input_cost_units $energy_input_cost_units is not currency per a " *
-                "unit of the energy input quantity $energy_input_units",
+                "energy_input_cost_units $(_units_string(energy_input_cost_units)) is not " *
+                "currency per a unit of the energy input quantity " *
+                _units_string(energy_input_units),
             ),
         )
     end
-    return typeof(energy_input_cost_units)
+    return
 end
 
 _normalize_energy_input_cost(::Nothing) = nothing
@@ -223,7 +224,7 @@ EnergyInputCurve(
         T,
         U,
         _energy_input_rate_type(energy_input_units),
-        _energy_input_cost_unit_type(energy_input_units, energy_input_cost_units),
+        typeof(energy_input_cost_units),
     }(;
         value_curve,
         _energy_input_cost_kwargs(energy_input_cost)...,
@@ -244,7 +245,7 @@ EnergyInputCurve(
         T,
         U,
         _energy_input_rate_type(energy_input_units),
-        _energy_input_cost_unit_type(energy_input_units, energy_input_cost_units),
+        typeof(energy_input_cost_units),
     }(;
         value_curve,
         _energy_input_cost_kwargs(energy_input_cost)...,
@@ -268,7 +269,7 @@ function EnergyInputCurve(;
         typeof(value_curve),
         typeof(power_units),
         _energy_input_rate_type(energy_input_units),
-        _energy_input_cost_unit_type(energy_input_units, energy_input_cost_units),
+        typeof(energy_input_cost_units),
     }(;
         value_curve,
         energy_input_cost = _normalize_energy_input_cost(energy_input_cost),
@@ -290,6 +291,26 @@ Base.zero(c::EnergyInputCurve{T, U}) where {T, U} = EnergyInputCurve(;
     energy_input_type = get_energy_input_type(c),
 )
 
+"""
+$(TYPEDSIGNATURES)
+
+Return a new `EnergyInputCurve` with `energy_input_cost` (a fixed `Real` or a
+`ScalarTimeSeriesKey`) in place of the cost of `curve`. Every other field, including
+`energy_input_type`, the units, and the value curve, is copied from `curve`.
+"""
+function with_energy_input_cost(
+    curve::EnergyInputCurve{T, U, Y, P},
+    energy_input_cost::Union{Real, ScalarTimeSeriesKey},
+) where {T, U, Y, P}
+    return EnergyInputCurve{T, U, Y, P}(;
+        value_curve = get_value_curve(curve),
+        _energy_input_cost_kwargs(energy_input_cost)...,
+        startup_energy_input_offtake = get_startup_energy_input_offtake(curve),
+        vom_cost = get_vom_cost(curve),
+        energy_input_type = get_energy_input_type(curve),
+    )
+end
+
 "Get the units of the energy input quantity, e.g. `u\"MMBtu\"`; see [`get_energy_input_cost_units`](@ref) for the price unit"
 get_energy_input_units(c::EnergyInputCurve) = get_y_units(c) * Unitful.hr
 
@@ -302,8 +323,6 @@ _free_axis_units(curve::EnergyInputCurve) = (;
     energy_input_units = get_energy_input_units(curve),
     energy_input_cost_units = get_energy_input_cost_units(curve),
 )
-_required_curve_keys(::Type{EnergyInputCurve}) =
-    ("energy_input_units", "energy_input_cost_units")
 _deserialize_curve_field(::Val{:energy_input_units}, raw::AbstractString) =
     _parse_units(raw)
 _deserialize_curve_field(::Val{:energy_input_cost_units}, raw::AbstractString) =
