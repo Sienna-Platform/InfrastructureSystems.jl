@@ -101,11 +101,36 @@ function _wire_integer(
     return Int64(value)
 end
 
+# JSON reads a float outside the Float64 range as a `BigFloat`, which no IS field holds.
+function _wire_float(
+    value::AbstractFloat,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    field::AbstractString,
+)
+    converted = Float64(value)
+    if !isfinite(converted)
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name: $field is $(@sprintf("%.17g", value)), which is outside the Float64 range",
+            ),
+        )
+    end
+    return converted
+end
+
 _fill_value(value::String, ::AbstractString, ::AbstractString) = value
 _fill_value(value::Bool, ::AbstractString, ::AbstractString) = value
 _fill_value(value::Int64, ::AbstractString, ::AbstractString) = value
 _fill_value(value::Float64, ::AbstractString, ::AbstractString) = value
-_fill_value(value::AbstractFloat, ::AbstractString, ::AbstractString) = Float64(value)
+
+function _fill_value(
+    value::AbstractFloat,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+)
+    return _wire_float(value, model_name, dataset_name, "fill_value")
+end
 
 function _fill_value(
     value::Integer,
@@ -460,12 +485,14 @@ _wire_annotation(value::Bool, ::AbstractString, ::AbstractString, ::AbstractStri
 _wire_annotation(value::Int64, ::AbstractString, ::AbstractString, ::AbstractString) = value
 _wire_annotation(value::Float64, ::AbstractString, ::AbstractString, ::AbstractString) =
     value
-_wire_annotation(
+function _wire_annotation(
     value::AbstractFloat,
-    ::AbstractString,
-    ::AbstractString,
-    ::AbstractString,
-) = Float64(value)
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    key::AbstractString,
+)
+    return _wire_float(value, model_name, dataset_name, "annotation \"$key\"")
+end
 
 function _wire_annotation(
     value::Integer,

@@ -130,6 +130,32 @@ end
     @test IS.get_annotations(dataset)["floor"] === typemin(Int64)
 end
 
+@testset "outputs serde: reading a float outside the Float64 range is an error" begin
+    where_ = "model model: dataset FlowVariable__Compressor"
+    for (value, text) in
+        ((parse(BigFloat, "1e400"), "1e+400"), (parse(BigFloat, "-1.8e308"), "-1.8e+308"))
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["fill_value"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: fill_value is $text, which is outside the Float64 range" IS.read_outputs_document(
+            path)
+        path = outputs_fixture_with("single") do raw
+            raw["models"][1]["datasets"][1]["annotations"]["weight"] = value
+        end
+        @test_throws ArgumentError IS.read_outputs_document(path)
+        @test_throws "$where_: annotation \"weight\" is $text, which is outside the Float64 range" IS.read_outputs_document(
+            path)
+    end
+    path = outputs_fixture_with("single") do raw
+        raw["models"][1]["datasets"][1]["annotations"]["weight"] = floatmax(Float64)
+        raw["models"][1]["datasets"][1]["annotations"]["floor"] = -floatmax(Float64)
+    end
+    dataset = first(IS.get_datasets(outputs_model(IS.read_outputs_document(path), "model")))
+    @test IS.get_annotations(dataset)["weight"] === floatmax(Float64)
+    @test IS.get_annotations(dataset)["floor"] === -floatmax(Float64)
+end
+
 @testset "outputs serde: qualifiers and annotations keep their value types" begin
     doc = IS.read_outputs_document(outputs_fixture("single"))
     model = outputs_model(doc, "model")
