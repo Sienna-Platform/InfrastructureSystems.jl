@@ -93,7 +93,7 @@ convert_power_units(
 function _show_compact(io::IO, ::MIME"text/plain", curve::LossCurve)
     print(
         io,
-        "$(nameof(typeof(curve))) with power_units $(get_power_units(curve)), x_units $(get_x_units(curve)), and value_curve:\n  ",
+        "$(nameof(typeof(curve))) with power_units $(get_power_units(curve)), x_units $(_units_string(get_x_units(curve))), and value_curve:\n  ",
     )
     vc_printout = sprint(show, "text/plain", curve.value_curve; context = io)
     print(io, replace(vc_printout, "\n" => "\n  "))

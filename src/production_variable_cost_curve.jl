@@ -88,18 +88,16 @@ const AnyCostCurve{T} = CostCurve{T, U} where {U <: AbstractUnitSystem}
 $(TYPEDEF)
 $(TYPEDFIELDS)
 
-    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost, energy_input_cost_units)
-    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost_time_series, energy_input_cost_units)
-    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost, energy_input_cost_units, startup_energy_input_offtake, vom_cost)
-    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_units)
-    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_units, startup_energy_input_offtake, vom_cost)
+    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost, energy_input_cost_units, energy_input_type)
+    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost_time_series, energy_input_cost_units, energy_input_type)
+    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_units, energy_input_type)
     EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_units, startup_energy_input_offtake, vom_cost, energy_input_type)
     EnergyInputCurve(; value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_time_series, energy_input_cost_units, startup_energy_input_offtake, vom_cost, energy_input_type)
 
 Representation of the variable operation cost of a power plant in terms of the energy it
 takes in, coupled with a conversion factor between that energy and currency. Composed of a
 [`ValueCurve`](@ref) that may represent input-output, incremental, or average rate data.
-`energy_input_type` says what the input is: `EnergyInputType.FUEL` (the default)
+`energy_input_type` says what the input is: `EnergyInputType.FUEL` (the keyword default)
 for fuel the device burns, or `EnergyInputType.HEAT` for heat it receives, such as a steam
 turbine fed by a heat recovery steam generator.
 
@@ -111,7 +109,8 @@ default, since an unstated unit is ambiguous. `energy_input_cost` and its time s
 `energy_input_cost_units`, the fourth type parameter `P`: currency per a unit of the same
 quantity as `energy_input_units` (`u"USD/GJ"` for a heat rate in `u"MMBtu"`). It has no
 default either. Exactly one of `energy_input_cost` or `energy_input_cost_time_series` must be
-provided.
+provided. Every positional form ends with `energy_input_type`, so that a positional rebuild
+cannot reset a `HEAT` curve to `FUEL`.
 """
 struct EnergyInputCurve{
     T <: ValueCurve,
@@ -151,6 +150,7 @@ struct EnergyInputCurve{
                 ),
             )
         end
+        _energy_input_cost_unit_type(Y() * Unitful.hr, P())
         return new{T, U, Y, P}(value_curve, energy_input_cost,
             energy_input_cost_time_series,
             startup_energy_input_offtake, vom_cost, energy_input_type)
@@ -206,20 +206,10 @@ EnergyInputCurve(
     energy_input_units::Unitful.Units,
     energy_input_cost::Union{Real, TimeSeriesKey},
     energy_input_cost_units::Unitful.Units,
+    energy_input_type::EnergyInputType.Value,
 ) where {T <: ValueCurve} = EnergyInputCurve(
     value_curve, NaturalUnit(), energy_input_units, energy_input_cost,
-    energy_input_cost_units)
-
-EnergyInputCurve(
-    value_curve::T,
-    energy_input_units::Unitful.Units,
-    energy_input_cost::Union{Real, TimeSeriesKey},
-    energy_input_cost_units::Unitful.Units,
-    startup_energy_input_offtake::LinearCurve,
-    vom_cost::LinearCurve,
-) where {T <: ValueCurve} = EnergyInputCurve(
-    value_curve, NaturalUnit(), energy_input_units, energy_input_cost,
-    energy_input_cost_units, startup_energy_input_offtake, vom_cost)
+    energy_input_cost_units, energy_input_type)
 
 EnergyInputCurve(
     value_curve::T,
@@ -227,6 +217,7 @@ EnergyInputCurve(
     energy_input_units::Unitful.Units,
     energy_input_cost::Union{Real, TimeSeriesKey},
     energy_input_cost_units::Unitful.Units,
+    energy_input_type::EnergyInputType.Value,
 ) where {T <: ValueCurve, U <: AbstractUnitSystem} =
     EnergyInputCurve{
         T,
@@ -236,26 +227,8 @@ EnergyInputCurve(
     }(;
         value_curve,
         _energy_input_cost_kwargs(energy_input_cost)...,
+        energy_input_type,
     )
-
-EnergyInputCurve(
-    value_curve::T,
-    power_units::U,
-    energy_input_units::Unitful.Units,
-    energy_input_cost::Union{Real, TimeSeriesKey},
-    energy_input_cost_units::Unitful.Units,
-    startup_energy_input_offtake::LinearCurve,
-    vom_cost::LinearCurve,
-) where {T <: ValueCurve, U <: AbstractUnitSystem} = EnergyInputCurve(
-    value_curve,
-    power_units,
-    energy_input_units,
-    energy_input_cost,
-    energy_input_cost_units,
-    startup_energy_input_offtake,
-    vom_cost,
-    EnergyInputType.FUEL,
-)
 
 EnergyInputCurve(
     value_curve::T,
@@ -329,6 +302,8 @@ _free_axis_units(curve::EnergyInputCurve) = (;
     energy_input_units = get_energy_input_units(curve),
     energy_input_cost_units = get_energy_input_cost_units(curve),
 )
+_required_curve_keys(::Type{EnergyInputCurve}) =
+    ("energy_input_units", "energy_input_cost_units")
 _deserialize_curve_field(::Val{:energy_input_units}, raw::AbstractString) =
     _parse_units(raw)
 _deserialize_curve_field(::Val{:energy_input_cost_units}, raw::AbstractString) =
@@ -557,7 +532,7 @@ end
 function _show_compact(io::IO, ::MIME"text/plain", curve::EnergyInputCurve)
     print(
         io,
-        "$(nameof(typeof(curve))) with power_units $(get_power_units(curve)), energy_input_units $(get_energy_input_units(curve)), energy_input_cost $(curve.energy_input_cost), energy_input_cost_units $(get_energy_input_cost_units(curve)), energy_input_cost_time_series $(curve.energy_input_cost_time_series), startup_energy_input_offtake $(curve.startup_energy_input_offtake), vom_cost $(curve.vom_cost), energy_input_type $(curve.energy_input_type), and value_curve:\n  ",
+        "$(nameof(typeof(curve))) with power_units $(get_power_units(curve)), energy_input_units $(_units_string(get_energy_input_units(curve))), energy_input_cost $(curve.energy_input_cost), energy_input_cost_units $(_units_string(get_energy_input_cost_units(curve))), energy_input_cost_time_series $(curve.energy_input_cost_time_series), startup_energy_input_offtake $(curve.startup_energy_input_offtake), vom_cost $(curve.vom_cost), energy_input_type $(curve.energy_input_type), and value_curve:\n  ",
     )
     vc_printout = sprint(show, "text/plain", curve.value_curve; context = io)
     print(io, replace(vc_printout, "\n" => "\n  "))

@@ -121,6 +121,10 @@ end
 # implied by the type and not serialized.
 _free_axis_units(::ValueCurveWithUnits) = (;)
 
+# The serialized keys a family's keyword constructor requires with no default. They are
+# checked first, so a missing key raises an `ArgumentError` that names it.
+_required_curve_keys(::Type{<:ValueCurveWithUnits}) = ()
+
 # Plain exponents (`m^3`, not `m³`) so `Unitful.uparse` reads it back.
 _units_string(units::Unitful.Units) =
     sprint(show, units; context = :fancy_exponent => false)
@@ -142,6 +146,15 @@ function deserialize(::Type{T}, data::Dict) where {T <: ValueCurveWithUnits}
     # `T` may carry parameters (`typeof(curve)`, a `CurrentLossCurve` field), which have no
     # keyword constructor; build through the family's and check the result against `T`.
     family = Base.typename(T).wrapper
+    for key in _required_curve_keys(family)
+        if !haskey(data, key)
+            throw(
+                ArgumentError(
+                    "serialized $family data is missing the required key \"$key\"",
+                ),
+            )
+        end
+    end
     curve = family(; vals..., power_units = _unit_system_instance(data["power_units"]))
     return curve::T
 end
@@ -159,6 +172,6 @@ function _show_expanded(io::IO, ::MIME"text/plain", curve::ValueCurveWithUnits)
     end
     print(io, "\n  power_units: $(get_power_units(curve))")
     for (key, units) in pairs(_free_axis_units(curve))
-        print(io, "\n  $key: $units")
+        print(io, "\n  $key: $(_units_string(units))")
     end
 end
