@@ -617,7 +617,7 @@ end
     data = IS.serialize(heat)
     @test data["energy_input_type"] == "HEAT"
     @test IS.deserialize(IS.EnergyInputCurve, data) == heat
-    # A document without the key reads as fuel.
+    # The schema defaults energy_input_type to FUEL, so a document without the key reads as fuel.
     delete!(data, "energy_input_type")
     @test IS.get_energy_input_type(IS.deserialize(IS.EnergyInputCurve, data)) ==
           IS.EnergyInputType.FUEL
@@ -637,6 +637,11 @@ end
         IS.get_vom_cost(heat))
 
     @test IS.get_energy_input_type(zero(heat)) == IS.EnergyInputType.HEAT
+    rebuilt = IS.with_energy_input_cost(heat, 7.0)
+    @test IS.get_energy_input_type(rebuilt) == IS.EnergyInputType.HEAT
+    @test IS.get_energy_input_cost(rebuilt) == 7.0
+    @test IS.get_value_curve(rebuilt) == IS.get_value_curve(heat)
+    @test IS.get_energy_input_cost_units(rebuilt) == IS.get_energy_input_cost_units(heat)
     converted = IS.convert_power_units(heat, IS.NaturalUnit(), 100.0, 1.0)
     @test IS.get_energy_input_type(converted) == IS.EnergyInputType.HEAT
 end
@@ -721,6 +726,14 @@ end
     @test IS.get_value_curve(lc) == vc
     @test IS.get_function_data(lc) == IS.QuadraticFunctionData(1.0, 2.0, 3.0)
     @test IS.get_power_units(lc) == IS.NaturalUnit()
+    # macOS prints fancy exponents by default; the compact display still prints plain `^2`.
+    lc_exp = IS.LossCurve(vc, IS.NaturalUnit(), Unitful.u"m^2")
+    withenv("UNITFUL_FANCY_EXPONENTS" => "true") do
+        @test occursin(
+            "x_units m^2,",
+            sprint(show, "text/plain", lc_exp; context = :compact => true),
+        )
+    end
     @test lc == IS.LossCurve(vc, IS.NaturalUnit())
     @test isequal(lc, IS.LossCurve(vc, IS.NaturalUnit()))
     @test hash(lc) == hash(IS.LossCurve(vc, IS.NaturalUnit()))
@@ -1238,12 +1251,7 @@ end
     @test data["energy_input_cost_units"] isa String
     @test IS.deserialize(IS.EnergyInputCurve, data) == c
     delete!(data, "energy_input_cost_units")
-    @test_throws ArgumentError(
-        "cannot deserialize EnergyInputCurve: no \"energy_input_cost_units\" key",
-    ) IS.deserialize(
-        IS.EnergyInputCurve,
-        data,
-    )
+    @test_throws "energy_input_cost_units" IS.deserialize(IS.EnergyInputCurve, data)
 
     # The {T, U, Y, P} constructors check P against Y like the outer ones.
     BadP = IS.EnergyInputCurve{

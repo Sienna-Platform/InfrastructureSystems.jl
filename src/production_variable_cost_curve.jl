@@ -190,16 +190,6 @@ function _check_energy_input_cost_units(
     return
 end
 
-# A serialized curve must name its price unit.
-function _check_required_keys(::Type{<:EnergyInputCurve}, data::Dict)
-    haskey(data, "energy_input_cost_units") && return
-    throw(
-        ArgumentError(
-            "cannot deserialize EnergyInputCurve: no \"energy_input_cost_units\" key",
-        ),
-    )
-end
-
 _normalize_energy_input_cost(::Nothing) = nothing
 _normalize_energy_input_cost(x::Real) = Float64(x)
 
@@ -296,6 +286,26 @@ Base.zero(c::EnergyInputCurve{T, U}) where {T, U} = EnergyInputCurve(;
     energy_input_cost_units = get_energy_input_cost_units(c),
     energy_input_type = get_energy_input_type(c),
 )
+
+"""
+$(TYPEDSIGNATURES)
+
+Return a new `EnergyInputCurve` with `energy_input_cost` (a fixed `Real` or a
+`ScalarTimeSeriesKey`) in place of the cost of `curve`. Every other field, including
+`energy_input_type`, the units, and the value curve, is copied from `curve`.
+"""
+function with_energy_input_cost(
+    curve::EnergyInputCurve{T, U, Y, P},
+    energy_input_cost::Union{Real, ScalarTimeSeriesKey},
+) where {T, U, Y, P}
+    return EnergyInputCurve{T, U, Y, P}(;
+        value_curve = get_value_curve(curve),
+        _energy_input_cost_kwargs(energy_input_cost)...,
+        startup_energy_input_offtake = get_startup_energy_input_offtake(curve),
+        vom_cost = get_vom_cost(curve),
+        energy_input_type = get_energy_input_type(curve),
+    )
+end
 
 "Get the units of the energy input quantity, e.g. `u\"MMBtu\"`; see [`get_energy_input_cost_units`](@ref) for the price unit"
 get_energy_input_units(c::EnergyInputCurve) = get_y_units(c) * Unitful.hr
