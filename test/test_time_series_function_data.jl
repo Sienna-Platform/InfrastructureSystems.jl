@@ -332,7 +332,7 @@ end
             ts_io,
             IS.CommodityUnits.MMBtu,
             1.0,
-            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu, IS.EnergyInputType.FUEL,
         )
         @test IS.is_time_series_backed(fc) == true
         # get_time_series_key is undefined for EnergyInputCurve — resolve through the value
@@ -410,7 +410,7 @@ end
             ts_io,
             IS.CommodityUnits.MMBtu,
             5.0,
-            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu, IS.EnergyInputType.FUEL,
         )
         @test IS.get_energy_input_cost(fc) == 5.0
     end

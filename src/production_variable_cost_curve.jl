@@ -88,16 +88,16 @@ const AnyCostCurve{T} = CostCurve{T, U} where {U <: AbstractUnitSystem}
 $(TYPEDEF)
 $(TYPEDFIELDS)
 
-    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost, energy_input_cost_units)
-    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost_time_series, energy_input_cost_units)
-    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_units)
+    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost, energy_input_cost_units, energy_input_type)
+    EnergyInputCurve(value_curve, energy_input_units, energy_input_cost_time_series, energy_input_cost_units, energy_input_type)
+    EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_units, energy_input_type)
     EnergyInputCurve(value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_units, startup_energy_input_offtake, vom_cost, energy_input_type)
     EnergyInputCurve(; value_curve, power_units, energy_input_units, energy_input_cost, energy_input_cost_time_series, energy_input_cost_units, startup_energy_input_offtake, vom_cost, energy_input_type)
 
 Representation of the variable operation cost of a power plant in terms of the energy it
 takes in, coupled with a conversion factor between that energy and currency. Composed of a
 [`ValueCurve`](@ref) that may represent input-output, incremental, or average rate data.
-`energy_input_type` says what the input is: `EnergyInputType.FUEL` (the default)
+`energy_input_type` says what the input is: `EnergyInputType.FUEL` (the keyword default)
 for fuel the device burns, or `EnergyInputType.HEAT` for heat it receives, such as a steam
 turbine fed by a heat recovery steam generator.
 
@@ -109,7 +109,8 @@ default, since an unstated unit is ambiguous. `energy_input_cost` and its time s
 `energy_input_cost_units`, the fourth type parameter `P`: currency per a unit of the same
 quantity as `energy_input_units` (`u"USD/GJ"` for a heat rate in `u"MMBtu"`). It has no
 default either. Exactly one of `energy_input_cost` or `energy_input_cost_time_series` must be
-provided.
+provided. Every positional form ends with `energy_input_type`, so that a positional rebuild
+cannot reset a `HEAT` curve to `FUEL`.
 """
 struct EnergyInputCurve{
     T <: ValueCurve,
@@ -206,9 +207,10 @@ EnergyInputCurve(
     energy_input_units::Unitful.Units,
     energy_input_cost::Union{Real, TimeSeriesKey},
     energy_input_cost_units::Unitful.Units,
+    energy_input_type::EnergyInputType.Value,
 ) where {T <: ValueCurve} = EnergyInputCurve(
     value_curve, NaturalUnit(), energy_input_units, energy_input_cost,
-    energy_input_cost_units)
+    energy_input_cost_units, energy_input_type)
 
 EnergyInputCurve(
     value_curve::T,
@@ -216,6 +218,7 @@ EnergyInputCurve(
     energy_input_units::Unitful.Units,
     energy_input_cost::Union{Real, TimeSeriesKey},
     energy_input_cost_units::Unitful.Units,
+    energy_input_type::EnergyInputType.Value,
 ) where {T <: ValueCurve, U <: AbstractUnitSystem} =
     EnergyInputCurve{
         T,
@@ -225,6 +228,7 @@ EnergyInputCurve(
     }(;
         value_curve,
         _energy_input_cost_kwargs(energy_input_cost)...,
+        energy_input_type,
     )
 
 EnergyInputCurve(
