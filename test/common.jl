@@ -224,3 +224,83 @@ function expect_schema_invalid(path::AbstractString, rx::Regex)
     @test_throws rx IS.read_outputs_document(path)
     return
 end
+
+const _UNWRITTEN = IS.PartStatus.UNWRITTEN
+const _WRITTEN = IS.PartStatus.WRITTEN
+const _SKIPPED = IS.PartStatus.SKIPPED
+const _EMULATOR_UUID = "11111111-2222-3333-4444-555555555555"
+
+# One emulation model: FlowVariable__Pipe on (time, Pipe) with `chunk` rows per chunk, an
+# optimizer_stats table of `n` rows, and optionally a dataset without a status axis and a
+# zero-length table.
+function _emulator_doc(;
+    initial = Dates.DateTime(2024, 1, 1), n::Int = 12, chunk::Int = 4,
+    resolution = Dates.Minute(5), static::Bool = false, empty_table::Bool = false,
+)
+    time = IS.TimeAxis(initial, resolution, n)
+    pipe = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 3)
+    flow = IS.dataset_descriptor("FlowVariable__Pipe", "FlowVariable",
+        IS.OutputAxis[time, pipe]; quantity_kind = "VolumeFlow", unit_system = IS.NU,
+        natural_units = "m3/s")
+    datasets = [_with(flow; chunks = [chunk, 3])]
+    if static
+        push!(
+            datasets,
+            IS.dataset_descriptor("Static__Pipe", "Static", IS.OutputAxis[pipe];
+                quantity_kind = "VolumeFlow", unit_system = IS.NU, natural_units = "m3/s"),
+        )
+    end
+    tables = [IS.OutputTable("optimizer_stats", n, [IS.OutputColumn("solve_time", "f64")])]
+    if empty_table
+        push!(tables, IS.OutputTable("events", 0, [IS.OutputColumn("value", "f64")]))
+    end
+    model = IS.OutputsModel(; name = "Emulate", model_type = "emulation",
+        source_data_uuid = _EMULATOR_UUID,
+        supports_realized_values_post_calculation = false,
+        settings = Dict{String, Any}(), axes = IS.OutputAxis[time, pipe],
+        datasets = datasets, tables = tables)
+    return IS.OutputsDocument("single", IS.ProducerInfo("Test", "0.1.0", "julia $VERSION"),
+        Dict(_EMULATOR_UUID => "system-1"), [model])
+end
+
+_emulator_axis_data(labels = ["p1" "p2" "p3"]) =
+    Dict{Tuple{String, String}, IS.AbstractAxisData}(
+        ("Emulate", "Pipe") => IS.AxisData(Int64[1 2 3], labels))
+_open_emulator(dir, doc = _emulator_doc()) =
+    IS.open_outputs_writer(dir, doc; axis_data = _emulator_axis_data())
+# Values of FlowVariable__Pipe for `rows`, in Julia order (Pipe, time): row r holds r.
+_row_values(rows) = Float64[r for _ in 1:3, r in rows]
+
+# What HDF5 holds, read through the writer's own handle.
+_stored_status(w, model, dataset) =
+    IS.PartStatus.Value.(read(w.file[IS._dataset_status_path(model, dataset)]))
+_stored_table_status(w, model, table) =
+    IS.PartStatus.Value.(read(w.file[IS._table_status_path(model, table)]))
+_stored_values(w, model, dataset) = read(w.file["/$model/datasets/$dataset"])
+
+_open_single(dir, m = _single_meta()) =
+    IS.open_outputs_writer(dir, m; axis_data = simulation_axis_data(m))
+# Write execution `e` of every dataset of the single fixture; FlowVariable__Compressor holds `e`.
+function _write_single_execution!(w, m, e)
+    for ((model, name), v) in _all_values(m)
+        slice = collect(selectdim(v, ndims(v), e))
+        if name == _NAME
+            slice = fill(Float64(e), size(slice))
+        end
+        IS.write_execution!(w, model, name, slice, e)
+    end
+    return
+end
+function _bundles!(doc, dir)
+    for name in values(IS.get_systems(doc))
+        mkpath(joinpath(dir, name))
+    end
+    return
+end
+# Placeholder columns of `table` for `rows`.
+function _table_rows(doc, model, table, rows)
+    t = only(filter(t -> IS.get_name(t) == table, outputs_model(doc, model).tables))
+    columns = IS.get_columns(t)
+    return NamedTuple{Tuple(Symbol(IS.get_name(c)) for c in columns)}(
+        Tuple(_column_fill(c, length(rows)) for c in columns))
+end

@@ -12,9 +12,10 @@ end
 
 Read and validate `outputs.json` in `dir`. Call `check` on the JSON form of the document (a
 `Dict{String, Any}`) after validation. `check` throws to reject the document. The default
-does nothing. Check that `outputs.h5` and the bundle directory
-of every declared system exist. Warn when the status is `RUNNING`: the run is in progress or
-ended without a final status, and datasets can be partly written.
+does nothing. Check that `outputs.h5` exists and holds the status array of every dataset and
+table (see [`PartStatus`](@ref)), and that the bundle directory of every declared system
+exists. Warn when the status is `RUNNING`: the run is in progress or ended without a final
+status, and datasets can be partly written.
 """
 function open_outputs_reader(dir::AbstractString; check::Function = _no_document_check)
     json_path = joinpath(dir, _JSON_FILE_NAME)
@@ -27,6 +28,7 @@ function open_outputs_reader(dir::AbstractString; check::Function = _no_document
     if !isfile(joinpath(dir, _H5_FILE_NAME))
         throw(ArgumentError("artifact $dir has no $_H5_FILE_NAME"))
     end
+    _check_status_arrays(dir, doc)
     for (uuid, name) in doc.systems
         if !isdir(joinpath(dir, name))
             throw(
@@ -40,6 +42,30 @@ function open_outputs_reader(dir::AbstractString; check::Function = _no_document
         @warn "The artifact in $dir has status RUNNING: the run is not finished or ended without a final status. Datasets can be partly written."
     end
     return OutputsReader(String(dir), doc)
+end
+
+function _check_status_arrays(dir::AbstractString, doc::OutputsDocument)
+    paths = String[]
+    for model in doc.models
+        for dataset in model.datasets
+            push!(paths, _dataset_status_path(model.name, dataset.name))
+        end
+        for table in get_tables(model)
+            push!(paths, _table_status_path(model.name, table.name))
+        end
+    end
+    HDF5.h5open(joinpath(dir, _H5_FILE_NAME), "r") do f
+        for path in paths
+            if !haskey(f, path)
+                throw(
+                    ArgumentError(
+                        "artifact $dir has no status array $path; outputs files without status arrays are not read",
+                    ),
+                )
+            end
+        end
+    end
+    return
 end
 
 "Return the `OutputsDocument` of the artifact."
@@ -209,6 +235,11 @@ function _check_range(r::UnitRange{Int}, n::Int)
     return
 end
 
+# Positions of the status axis that an `execution` selection covers.
+_selected_positions(::Colon, n::Int) = 1:n
+_selected_positions(i::Int, ::Int) = i:i
+_selected_positions(r::UnitRange{Int}, ::Int) = r
+
 # Element type of the array that read_dataset returns for each dtype.
 function _decoded_type(dtype::String)
     if dtype == "bool"
@@ -246,14 +277,102 @@ function _check_stored(
     return
 end
 
+function _read_status(f::HDF5.File, where_::String, path::String, expected::Int)
+    codes = read(f[path])::Vector{UInt8}
+    if length(codes) != expected
+        throw(
+            ArgumentError(
+                "$where_: status array has length $(length(codes)), the document expects $expected",
+            ),
+        )
+    end
+    return _decode_status(where_, codes)
+end
+
+function _read_status(f::HDF5.File, model::OutputsModel, dataset::OutputDataset)
+    return _read_status(
+        f,
+        "model $(model.name): dataset $(dataset.name)",
+        _dataset_status_path(model.name, dataset.name),
+        _status_length(model, dataset),
+    )
+end
+
+function _read_status(f::HDF5.File, model_name::AbstractString, table::OutputTable)
+    return _read_status(
+        f,
+        "model $model_name: table $(table.name)",
+        _table_status_path(model_name, table.name),
+        table.length,
+    )
+end
+
+# `unit` names the positions in the error and `advice` ends it.
+function _check_written(
+    where_::String,
+    unit::String,
+    advice::String,
+    statuses::Vector{PartStatus.Value},
+    selected::UnitRange{Int},
+)
+    positions = filter(p -> statuses[p] != PartStatus.WRITTEN, selected)
+    if !isempty(positions)
+        listing = _status_listing(positions, statuses[positions])
+        throw(
+            ArgumentError(
+                "$where_: $unit $listing are not WRITTEN; read with require_written = false to get the stored values and $advice",
+            ),
+        )
+    end
+    return
+end
+
 """
-    read_dataset(reader, model_name, dataset_name; execution = Colon())
+$(TYPEDSIGNATURES)
+
+Return the [`PartStatus`](@ref) of each position of the status axis of the dataset
+`dataset_name`: one per execution, one per time step for a dataset with a time axis and no
+execution axis, and a single one for a dataset with neither.
+"""
+function read_part_status(
+    reader::OutputsReader,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+)::Vector{PartStatus.Value}
+    model = _find_model(reader.document, model_name)
+    dataset = _find_dataset(model, dataset_name)
+    return HDF5.h5open(_h5_path(reader), "r") do f
+        return _read_status(f, model, dataset)
+    end
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Return the [`PartStatus`](@ref) of each row of the table `table_name`.
+"""
+function read_table_status(
+    reader::OutputsReader,
+    model_name::AbstractString,
+    table_name::AbstractString,
+)::Vector{PartStatus.Value}
+    table = _find_table(reader.document, model_name, table_name)
+    return HDF5.h5open(_h5_path(reader), "r") do f
+        return _read_status(f, model_name, table)
+    end
+end
+
+"""
+    read_dataset(reader, model_name, dataset_name; execution = Colon(), require_written = true)
         -> (array, axis_names)
 
 Read the dataset `dataset_name` in Julia order (the reverse of the document `axes`).
 `axis_names` lists the axis names in the same order. `execution` (`Colon`, `Int`, or
 `UnitRange`) selects along the execution axis only. An `Int` removes that axis from the
-result. Bool datasets return `Bool`. The element type of the array depends on the document
+result. Throw `ArgumentError` when a selected position is not `WRITTEN`. With
+`require_written = false`, return the stored values instead, which are the fill value at an
+`UNWRITTEN` or `SKIPPED` position; [`read_part_status`](@ref) tells which positions those are.
+Bool datasets return `Bool`. The element type of the array depends on the document
 dtype, so the return type is not concrete. Use the method with a leading `T` for a concrete
 return type.
 """
@@ -262,6 +381,7 @@ function read_dataset(
     model_name::AbstractString,
     dataset_name::AbstractString;
     execution = Colon(),
+    require_written::Bool = true,
 )
     dtype = get_dtype(_find_dataset(_find_model(reader.document, model_name), dataset_name))
     return read_dataset(
@@ -270,11 +390,12 @@ function read_dataset(
         model_name,
         dataset_name;
         execution = execution,
+        require_written = require_written,
     )
 end
 
 """
-    read_dataset(T, reader, model_name, dataset_name; execution = Colon())
+    read_dataset(T, reader, model_name, dataset_name; execution = Colon(), require_written = true)
         -> (array, axis_names)
 
 Same as the method without `T`. `T` is the element type of the returned array
@@ -287,6 +408,7 @@ function read_dataset(
     model_name::AbstractString,
     dataset_name::AbstractString;
     execution = Colon(),
+    require_written::Bool = true,
 ) where {T}
     model = _find_model(reader.document, model_name)
     dataset = _find_dataset(model, dataset_name)
@@ -319,19 +441,46 @@ function read_dataset(
     arr = HDF5.h5open(_h5_path(reader), "r") do f
         h5_dataset = f[dataset_path(model_name, dataset)]
         _check_stored(model_name, dataset, h5_dataset, expected)
+        statuses = _read_status(f, model, dataset)
+        if require_written
+            _check_written(
+                "model $model_name: dataset $dataset_name",
+                "positions",
+                "read_part_status to tell UNWRITTEN from SKIPPED",
+                statuses,
+                _selected_positions(execution, length(statuses)),
+            )
+        end
         return h5_dataset[idx...]
     end
     return _decode(T, arr)::Array{T}, names_julia[keep]
 end
 
-"Return the columns of the table `table_name` of the model `model_name` as a `NamedTuple` of vectors."
+"""
+    read_table(reader, model_name, table_name; require_written = true)
+
+Return the columns of the table `table_name` of the model `model_name` as a `NamedTuple` of
+vectors. Throw `ArgumentError` when a row is not `WRITTEN`. With `require_written = false`,
+return the stored values instead; [`read_table_status`](@ref) tells which rows are `WRITTEN`.
+"""
 function read_table(
     reader::OutputsReader,
     model_name::AbstractString,
-    table_name::AbstractString,
+    table_name::AbstractString;
+    require_written::Bool = true,
 )
     table = _find_table(reader.document, model_name, table_name)
     column_values = HDF5.h5open(_h5_path(reader), "r") do f
+        statuses = _read_status(f, model_name, table)
+        if require_written
+            _check_written(
+                "model $model_name: table $table_name",
+                "rows",
+                "read_table_status to see each row's status",
+                statuses,
+                1:(table.length),
+            )
+        end
         return [
             read(f[string(table_group(model_name, table), "/", column.name)]) for
             column in table.columns

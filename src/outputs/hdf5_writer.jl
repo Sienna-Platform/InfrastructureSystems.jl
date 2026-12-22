@@ -206,25 +206,13 @@ function _member_range(data::AggregateAxisData, row::Int)
     return (data.member_offsets[row] + 1):data.member_offsets[row + 1]
 end
 
-# Open handle of the HDF5 dataset of one dataset with what `write_execution!` and `write_values!` need.
-# `exec_dim` is the execution dimension in Julia order, 0 when absent. `expected` is the
-# size of one execution slice (the whole dataset size when `exec_dim` is 0). `written` has
-# one entry per execution, or one entry when `exec_dim` is 0.
-struct DatasetRecord
-    h5_dataset::HDF5.Dataset
-    storage_type::DataType
-    exec_dim::Int
-    expected::Vector{Int}
-    written::BitVector
-end
-
 "Writer of an artifact. It holds an `OutputsDocument`. Use `open_outputs_writer` to create one."
 mutable struct OutputsWriter
     dir::String
     document::OutputsDocument
     file::HDF5.File
     datasets::Dict{Tuple{String, String}, DatasetRecord}
-    tables_written::Set{Tuple{String, String}}
+    tables::Dict{Tuple{String, String}, _StatusArray}
     attachments_written::Set{Tuple{String, String}}
     # Hash of the encoded document at open. A copy would double the manifest memory.
     fingerprint::UInt64
@@ -562,6 +550,34 @@ function _write_axis!(g::HDF5.Group, axis::Union{TimeAxis, ExecutionAxis}, _, _)
     return
 end
 
+# Create the status array at `path` with every code UNWRITTEN. Nothing is written: HDF5 reads
+# the fill value from a dataset without storage.
+function _create_status!(f::HDF5.File, path::String, n::Int)
+    h5 = HDF5.create_dataset(
+        f, path, HDF5.datatype(UInt8), HDF5.dataspace((n,));
+        fill_value = UInt8(PartStatus.UNWRITTEN),
+    )
+    return _StatusArray(h5, fill(UInt8(PartStatus.UNWRITTEN), n))
+end
+
+function _dataset_record(
+    h5_dataset::HDF5.Dataset,
+    model::OutputsModel,
+    dataset::OutputDataset,
+    status::_StatusArray,
+)
+    kind = _status_kind(model, dataset)
+    status_dim = 0
+    expected = collect(Int, size(h5_dataset))
+    if has_status_axis(dataset)
+        status_dim = findfirst(==(get_status_axis(dataset)), reverse(dataset.axes))::Int
+        deleteat!(expected, status_dim)
+    end
+    return DatasetRecord{typeof(kind)}(
+        h5_dataset, _DTYPES[get_dtype(dataset)][1], status_dim, expected, status,
+    )
+end
+
 function _create_dataset!(
     f::HDF5.File,
     model_name::String,
@@ -569,17 +585,7 @@ function _create_dataset!(
     model::OutputsModel,
 )
     T = _DTYPES[get_dtype(dataset)][1]
-    dataset_axes = _dataset_axes(model, dataset)
-    dims = _dataset_dims(dataset_axes)
-    pos = findfirst(is_append_axis, dataset_axes)
-    exec_dim = 0
-    expected = dims
-    written = falses(1)
-    if !isnothing(pos)
-        exec_dim = length(dataset.axes) - pos + 1
-        expected = deleteat!(copy(dims), exec_dim)
-        written = falses(dims[exec_dim])
-    end
+    dims = _dataset_dims(_dataset_axes(model, dataset))
     # The schema accepts only `shuffle` and `deflate:L` names.
     filters = HDF5.Filters.Filter[]
     for filter_name in get_filters(dataset)
@@ -598,8 +604,19 @@ function _create_dataset!(
         fill_value = _parse_fill(T, get_fill_value(dataset)),
         filters,
     )
-    return (model_name, dataset.name) =>
-        DatasetRecord(h5_dataset, T, exec_dim, expected, written)
+    status = _create_status!(
+        f, _dataset_status_path(model_name, dataset.name),
+        _status_length(model, dataset),
+    )
+    return _dataset_record(h5_dataset, model, dataset, status)
+end
+
+_initialize_column!(::HDF5.Dataset, ::DataType, ::Int) = nothing
+
+# HDF5.jl cannot read a string that was never written.
+function _initialize_column!(h5_column::HDF5.Dataset, ::Type{String}, n::Int)
+    h5_column[:] = fill("", n)
+    return
 end
 
 # Create the file and close it again when populating fails.
@@ -611,6 +628,7 @@ function _create_h5(
     f = HDF5.h5open(path, "w")
     try
         records = Dict{Tuple{String, String}, DatasetRecord}()
+        tables = Dict{Tuple{String, String}, _StatusArray}()
         for model in doc.models
             model_name = model.name
             for axis in model.axes
@@ -618,22 +636,27 @@ function _create_h5(
                 _write_axis!(g, axis, axis_data, (model_name, axis_name(axis)))
             end
             for dataset in model.datasets
-                push!(records, _create_dataset!(f, model_name, dataset, model))
+                records[(model_name, dataset.name)] =
+                    _create_dataset!(f, model_name, dataset, model)
             end
             for table in get_tables(model)
                 g = HDF5.create_group(f, table_group(model_name, table))
                 for column in table.columns
                     T = _column_storage_type(get_dtype(column))
-                    HDF5.create_dataset(
+                    h5_column = HDF5.create_dataset(
                         g,
                         column.name,
                         HDF5.datatype(T),
                         HDF5.dataspace((table.length,)),
                     )
+                    _initialize_column!(h5_column, T, table.length)
                 end
+                tables[(model_name, table.name)] = _create_status!(
+                    f, _table_status_path(model_name, table.name), table.length,
+                )
             end
         end
-        return f, records
+        return f, records, tables
     catch
         try
             close(f)
@@ -649,7 +672,8 @@ end
     open_outputs_writer(dir, doc; axis_data, check) -> OutputsWriter
 
 Validate `doc`, call `check` on its JSON form, create `dir`, write `outputs.json` with status `RUNNING`, and create
-`outputs.h5` with every axis, dataset, and table of `doc`. `axis_data` is keyed by
+`outputs.h5` with every axis, dataset, and table of `doc` and the status array of each dataset
+and table, with every part `UNWRITTEN` (see [`PartStatus`](@ref)). `axis_data` is keyed by
 `(model_name, axis_name)`. It has one entry for each axis where `takes_axis_data` is `true`
 and no other entry. The writer stores the timestamps of a time or execution axis from the
 axis itself. A component row is its tuple of ids, an aggregate row the set of its member
@@ -693,13 +717,13 @@ function open_outputs_writer(
     try
         running = with_status(doc, Simulation.RunStatus.RUNNING)
         write_outputs_document(json_path, running)
-        f, records = _create_h5(h5_path, doc, axis_data)
+        f, records, tables = _create_h5(h5_path, doc, axis_data)
         return OutputsWriter(
             String(dir),
             running,
             f,
             records,
-            Set{Tuple{String, String}}(),
+            tables,
             Set{Tuple{String, String}}(),
             hash(_encode_document(running)),
         )
@@ -737,7 +761,8 @@ end
     write_execution!(w, model_name, dataset_name, values, execution_index)
 
 Write `values` (Julia order, every axis except `execution`) into slice `execution_index`
-of the dataset with the name `dataset_name`.
+of the dataset with the name `dataset_name`, and set the status of that execution to
+`WRITTEN`.
 """
 function write_execution!(
     w::OutputsWriter,
@@ -748,14 +773,30 @@ function write_execution!(
 )
     _check_running(w)
     record = _record(w, model_name, dataset_name)
-    if iszero(record.exec_dim)
-        throw(
-            ArgumentError(
-                "model $model_name: dataset $dataset_name has no execution axis",
-            ),
-        )
-    end
-    count = length(record.written)
+    _write_execution!(record, model_name, dataset_name, values, execution_index)
+    return
+end
+
+function _write_execution!(
+    ::DatasetRecord,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    ::AbstractArray,
+    ::Int,
+)
+    throw(
+        ArgumentError("model $model_name: dataset $dataset_name has no execution axis"),
+    )
+end
+
+function _write_execution!(
+    record::DatasetRecord{_ExecutionStatus},
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    values::AbstractArray,
+    execution_index::Int,
+)
+    count = length(record.status.codes)
     if !(1 <= execution_index <= count)
         throw(
             ArgumentError(
@@ -765,17 +806,17 @@ function write_execution!(
     end
     _check_values_size(model_name, dataset_name, values, Tuple(record.expected))
     idx = Any[Colon() for _ in 1:ndims(record.h5_dataset)]
-    idx[record.exec_dim] = execution_index
+    idx[record.status_dim] = execution_index
     record.h5_dataset[idx...] = convert(Array{record.storage_type}, values)
-    record.written[execution_index] = true
+    _set_status!(record.status, execution_index:execution_index, PartStatus.WRITTEN)
     return
 end
 
 """
     write_values!(w, model_name, dataset_name, values)
 
-Write the whole dataset with the name `dataset_name`. The size of `values` must equal the
-dataset size.
+Write the whole dataset with the name `dataset_name`, and set the status of every part to
+`WRITTEN`. The size of `values` must equal the dataset size.
 """
 function write_values!(
     w::OutputsWriter,
@@ -787,14 +828,15 @@ function write_values!(
     record = _record(w, model_name, dataset_name)
     _check_values_size(model_name, dataset_name, values, size(record.h5_dataset))
     record.h5_dataset[axes(values)...] = convert(Array{record.storage_type}, values)
-    fill!(record.written, true)
+    _set_status!(record.status, 1:length(record.status.codes), PartStatus.WRITTEN)
     return
 end
 
 """
     write_table!(w, model_name, table_name, columns::NamedTuple)
 
-Write one vector per column of the table. Every vector has the table `length`.
+Write one vector per column of the table, and set the status of every row to `WRITTEN`. Every
+vector has the table `length`.
 """
 function write_table!(
     w::OutputsWriter,
@@ -823,7 +865,8 @@ function write_table!(
         w.file[string(table_group(model_name, table), "/", column.name)][:] =
             convert(Array{_column_storage_type(get_dtype(column))}, v)
     end
-    push!(w.tables_written, (String(model_name), String(table_name)))
+    status = w.tables[(String(model_name), String(table_name))]
+    _set_status!(status, 1:(table.length), PartStatus.WRITTEN)
     return
 end
 
@@ -865,38 +908,67 @@ function write_attachment!(
     return
 end
 
+function _write_statuses!(w::OutputsWriter)
+    for record in values(w.datasets)
+        _write_status!(record.status)
+    end
+    for status in values(w.tables)
+        _write_status!(status)
+    end
+    return
+end
+
 """
-Flush the HDF5 file to disk. Producers call it once per execution, so readers see the
-values written so far.
+Write the status arrays exactly as HDF5 holds the data, then flush the HDF5 file to disk.
+Producers call it once per execution, so readers see the values written so far and which
+parts are `WRITTEN`. The writer must have status `RUNNING`.
 """
 function Base.flush(w::OutputsWriter)
+    _check_running(w)
+    _write_statuses!(w)
     flush(w.file)
     return
 end
 
-# Names of the declared datasets and tables that no write call filled completely.
+function _positions_summary(positions::Vector{Int})
+    n = _MAX_LISTED_POSITIONS
+    if length(positions) <= n
+        return string(positions)
+    end
+    return string(positions[1:n], " and ", length(positions) - n, " more")
+end
+
+# What the UNWRITTEN `positions` of a dataset or table mean. `positions` is not empty.
+_unwritten_text(::DatasetRecord{_SingleStatus}, ::Vector{Int}) = "was never written"
+
+_unwritten_text(::DatasetRecord{_ExecutionStatus}, positions::Vector{Int}) =
+    "lacks executions $(_positions_summary(positions))"
+
+_unwritten_text(record::DatasetRecord{_TimeStatus}, positions::Vector{Int}) =
+    _unwritten_text(record.status, positions)
+
+function _unwritten_text(rows::_StatusArray, positions::Vector{Int})
+    if length(positions) == length(rows.codes)
+        return "was never written"
+    end
+    return "lacks rows $(_positions_summary(positions))"
+end
+
+# One message per declared dataset, table or attachment that has an UNWRITTEN part.
 function _unwritten(w::OutputsWriter)
     missing_ = String[]
     for ((model_name, name), record) in w.datasets
-        if iszero(record.exec_dim) && !only(record.written)
-            push!(missing_, "model $model_name: dataset $name was never written")
-        elseif !all(record.written)
-            executions = findall(!, record.written)
-            if length(executions) <= 5
-                summary = string(executions)
-            else
-                summary = string(executions[1:5], " and ", length(executions) - 5, " more")
-            end
-            push!(
-                missing_,
-                "model $model_name: dataset $name lacks executions $summary",
-            )
+        positions = _positions_with(record.status, PartStatus.UNWRITTEN)
+        if !isempty(positions)
+            text = _unwritten_text(record, positions)
+            push!(missing_, "model $model_name: dataset $name $text")
         end
     end
-    for model in w.document.models, table in get_tables(model)
-        model_name = model.name
-        if !((model_name, table.name) in w.tables_written)
-            push!(missing_, "model $model_name: table $(table.name) was never written")
+    for ((model_name, name), status) in w.tables
+        positions = _positions_with(status, PartStatus.UNWRITTEN)
+        if !isempty(positions)
+            text = _unwritten_text(status, positions)
+            push!(missing_, "model $model_name: table $name $text")
         end
     end
     for model in w.document.models, attachment in get_attachments(model)
@@ -914,12 +986,13 @@ end
 """
     finalize!(w; status)
 
-Close the HDF5 file, then rewrite `outputs.json` with `status` and the current time.
+Write the status arrays and close the HDF5 file, then rewrite `outputs.json` with `status` and
+the current time.
 `status` is `SUCCESSFULLY_FINALIZED` or `FAILED`. The writer must have status `RUNNING`.
-`SUCCESSFULLY_FINALIZED` throws `ArgumentError` when a declared dataset, table, or attachment was
-never written, an execution of a dataset was never written, a declared system bundle
-directory does not exist, or the document changed after `open_outputs_writer`. The writer
-keeps status `RUNNING` then, and `finalize!` with `FAILED` stays possible.
+`SUCCESSFULLY_FINALIZED` throws `ArgumentError` when a part of a declared dataset or table is
+`UNWRITTEN`, a declared attachment was never written, a declared system bundle directory does
+not exist, or the document changed after `open_outputs_writer`. The writer keeps status
+`RUNNING` then, and `finalize!` with `FAILED` stays possible.
 When the JSON write fails, the writer keeps status `RUNNING` and `finalize!` can run again.
 """
 function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
@@ -961,8 +1034,13 @@ function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
             )
         end
     end
+    _write_statuses!(w)
     for record in values(w.datasets)
         close(record.h5_dataset)
+        close(record.status.h5)
+    end
+    for status in values(w.tables)
+        close(status.h5)
     end
     if isopen(w.file)
         close(w.file)

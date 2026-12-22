@@ -10,5 +10,6 @@ Modules = [InfrastructureSystems,
     InfrastructureSystems.NormalizationTypes,
     InfrastructureSystems.CompressionTypes,
     InfrastructureSystems.EnergyInputType,
+    InfrastructureSystems.PartStatus,
     InfrastructureSystems.InfrastructureMatrices]
 ```
