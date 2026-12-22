@@ -77,6 +77,63 @@ end
 openapi_time_series_association_rows(data::SystemData; kwargs...) =
     openapi_time_series_association_rows(get_data_store(data); kwargs...)
 
+# The value element type each scalar or composite `element_type` tag of the store names.
+const _ELEMENT_TYPES_BY_TAG = merge(
+    Dict{String, Type}(
+        "f64" => Float64,
+        "f32" => Float32,
+        "i64" => Int64,
+        "i32" => Int32,
+        "i16" => Int16,
+        "i8" => Int8,
+        "u64" => UInt64,
+        "u32" => UInt32,
+        "u16" => UInt16,
+        "u8" => UInt8,
+        "bool" => Bool,
+    ),
+    Dict{String, Type}(string(tag) => T for (tag, T) in pairs(_IS_ELEMENT_TYPES)),
+)
+
+# A `tuple(N,f64)` tag carries its arity, so no table can list it.
+function _element_type_from_tag(tag::AbstractString, association_id::Integer)
+    return get(_ELEMENT_TYPES_BY_TAG, tag) do
+        arity = match(r"^tuple\(\s*(\d+)\s*,\s*f64\s*\)$", tag)
+        if isnothing(arity)
+            throw(
+                ArgumentError(
+                    "time series association $association_id: " *
+                    "unknown element_type \"$tag\"",
+                ),
+            )
+        end
+        return NTuple{parse(Int, arity[1]), Float64}
+    end
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+The [`TimeSeriesKey`](@ref) an association row names, equal to the one the store minted for
+that association.
+
+`row` is an unwrapped `InfrastructureTimeSeriesOpenAPIModels` association model, the `.value`
+of an [`openapi_time_series_association_rows`](@ref) row. Rows name element types by store
+tags, which `IS.deserialize(TimeSeriesKey, …)` rejects.
+"""
+function time_series_key_from_openapi(row)
+    kind = get(_INFRASTORE_IS_TYPES, Symbol(row.time_series_type)) do
+        throw(
+            ArgumentError(
+                "time series association $(row.association_id): " *
+                "unknown time_series_type \"$(row.time_series_type)\"",
+            ),
+        )
+    end
+    element = _element_type_from_tag(row.element_type, row.association_id)
+    return TimeSeriesKey{kind{element}}(row.association_id)
+end
+
 """
 $(TYPEDSIGNATURES)
 
