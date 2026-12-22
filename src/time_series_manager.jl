@@ -420,6 +420,19 @@ function _throw_if_loaded_without_time_series(
     return
 end
 
+function _throw_if_loaded_without_time_series(
+    owner::TimeSeriesOwners,
+    ::Type{T},
+    name::AbstractString,
+) where {T <: TimeSeriesData}
+    if _loaded_without_time_series(owner)
+        message =
+            _loaded_without_time_series_message(_time_series_label(T, name), summary(owner))
+        throw(ArgumentError(message))
+    end
+    return
+end
+
 function _throw_if_read_only(mgr::TimeSeriesManager)
     _throw_if_loaded_without_time_series(mgr, "time series", "this System")
     if mgr.read_only

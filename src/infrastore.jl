@@ -2484,16 +2484,7 @@ function infrastore_get_time_series_key(
     items = infrastore_owner_list_metadata(owner; time_series_type = T, name = name,
         resolution = resolution, interval = interval, features = features)
     if isempty(items)
-        if _loaded_without_time_series(owner)
-            throw(
-                ArgumentError(
-                    _loaded_without_time_series_message(
-                        _time_series_label(T, name),
-                        summary(owner),
-                    ),
-                ),
-            )
-        end
+        _throw_if_loaded_without_time_series(owner, T, name)
         throw(ArgumentError("No matching metadata is stored."))
     elseif length(items) > 1
         throw(

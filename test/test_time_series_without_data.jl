@@ -65,6 +65,38 @@ _without_message(series, owner) =
     )
 end
 
+@testset "time series without data: caches refuse with the same message" begin
+    _, component = _data_without_time_series()
+    static = _without_message("SingleTimeSeries time series \"static\"", summary(component))
+    forecast =
+        _without_message("Deterministic time series \"forecast\"", summary(component))
+    initial_time = Dates.DateTime(2024, 1, 1)
+    @test_throws ArgumentError(static) IS.StaticTimeSeriesCache(
+        IS.SingleTimeSeries,
+        component,
+        "static",
+    )
+    @test_throws ArgumentError(forecast) IS.ForecastCache(
+        IS.Deterministic,
+        component,
+        "forecast",
+    )
+    @test_throws ArgumentError(static) IS.make_time_series_cache(
+        IS.SingleTimeSeries,
+        component,
+        "static",
+        initial_time,
+        4,
+    )
+    @test_throws ArgumentError(forecast) IS.make_time_series_cache(
+        IS.Deterministic,
+        component,
+        "forecast",
+        initial_time,
+        4,
+    )
+end
+
 @testset "time series without data: queries answer as for an empty store" begin
     data, component = _data_without_time_series()
     @test_logs min_level = Logging.Error @test !IS.has_time_series(component)
