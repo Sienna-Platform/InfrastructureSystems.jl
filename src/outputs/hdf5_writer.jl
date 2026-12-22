@@ -213,6 +213,8 @@ mutable struct OutputsWriter
     file::HDF5.File
     datasets::Dict{Tuple{String, String}, DatasetRecord}
     tables::Dict{Tuple{String, String}, _StatusArray}
+    # Only the datasets that `write_rows!` was called for have an entry.
+    row_buffers::Dict{Tuple{String, String}, _RowBuffer}
     attachments_written::Set{Tuple{String, String}}
     # Hash of the encoded document at open. A copy would double the manifest memory.
     fingerprint::UInt64
@@ -724,6 +726,7 @@ function open_outputs_writer(
             f,
             records,
             tables,
+            Dict{Tuple{String, String}, _RowBuffer}(),
             Set{Tuple{String, String}}(),
             hash(_encode_document(running)),
         )
@@ -755,6 +758,13 @@ function _record(
         throw(ArgumentError("model $model_name: no dataset $dataset_name"))
     end
     return w.datasets[record_key]
+end
+
+# Index of `positions` of the status axis in the HDF5 dataset, whole in every other dimension.
+function _status_index(record::DatasetRecord, positions::Union{Int, UnitRange{Int}})
+    idx = Any[Colon() for _ in 1:ndims(record.h5_dataset)]
+    idx[record.status_dim] = positions
+    return idx
 end
 
 """
@@ -805,9 +815,8 @@ function _write_execution!(
         )
     end
     _check_values_size(model_name, dataset_name, values, Tuple(record.expected))
-    idx = Any[Colon() for _ in 1:ndims(record.h5_dataset)]
-    idx[record.status_dim] = execution_index
-    record.h5_dataset[idx...] = convert(Array{record.storage_type}, values)
+    record.h5_dataset[_status_index(record, execution_index)...] =
+        convert(Array{record.storage_type}, values)
     _set_status!(record.status, execution_index:execution_index, PartStatus.WRITTEN)
     return
 end
@@ -816,7 +825,8 @@ end
     write_values!(w, model_name, dataset_name, values)
 
 Write the whole dataset with the name `dataset_name`, and set the status of every part to
-`WRITTEN`. The size of `values` must equal the dataset size.
+`WRITTEN`. The size of `values` must equal the dataset size. Throw `ArgumentError` when rows
+from `write_rows!` wait in the row buffer.
 """
 function write_values!(
     w::OutputsWriter,
@@ -827,8 +837,118 @@ function write_values!(
     _check_running(w)
     record = _record(w, model_name, dataset_name)
     _check_values_size(model_name, dataset_name, values, size(record.h5_dataset))
+    key = (String(model_name), String(dataset_name))
+    if haskey(w.row_buffers, key) && _has_rows(w.row_buffers[key])
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name has SKIPPED positions or rows waiting in the row buffer; write_values! cannot overwrite them",
+            ),
+        )
+    end
     record.h5_dataset[axes(values)...] = convert(Array{record.storage_type}, values)
-    _set_status!(record.status, 1:length(record.status.codes), PartStatus.WRITTEN)
+    n = length(record.status.codes)
+    _set_status!(record.status, 1:n, PartStatus.WRITTEN)
+    if haskey(w.row_buffers, key)
+        w.row_buffers[key].next_position = n + 1
+    end
+    return
+end
+
+# The row buffer of the dataset, allocated on first use. It continues after the last row that
+# the status array holds as written or skipped.
+function _row_buffer(
+    w::OutputsWriter,
+    key::Tuple{String, String},
+    record::DatasetRecord{_TimeStatus},
+)
+    return get!(w.row_buffers, key) do
+        model_name, dataset_name = key
+        dataset = _find_dataset(_find_model(w.document, model_name), dataset_name)
+        last_done = findlast(!=(UInt8(PartStatus.UNWRITTEN)), record.status.codes)
+        _RowBuffer(
+            size(record.h5_dataset),
+            record.status_dim,
+            reverse(dataset.chunks)[record.status_dim],
+            _parse_fill(record.storage_type, get_fill_value(dataset)),
+            something(last_done, 0) + 1,
+        )
+    end
+end
+
+"""
+    write_rows!(w, model_name, dataset_name, values, rows)
+
+Write `values` (Julia order, every axis of the dataset) into `rows` of a dataset whose
+`status_axis` is a time axis. Successive calls must give ascending rows that do not overlap; a
+gap stays `UNWRITTEN`. The rows wait in a buffer. A chunk reaches HDF5, and its rows become
+`WRITTEN`, when its last row is written, when a later chunk starts, or at `finalize!`. `flush`
+leaves buffered rows `UNWRITTEN`. Throw `ArgumentError` when the dataset has no time status
+axis, or when `rows` or the size of `values` do not fit.
+"""
+function write_rows!(
+    w::OutputsWriter,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    values::AbstractArray,
+    rows::UnitRange{Int},
+)
+    _check_running(w)
+    record = _record(w, model_name, dataset_name)
+    _write_rows!(w, record, model_name, dataset_name, values, rows)
+    return
+end
+
+function _write_rows!(
+    ::OutputsWriter,
+    ::DatasetRecord,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    ::AbstractArray,
+    ::UnitRange{Int},
+)
+    throw(
+        ArgumentError(
+            "model $model_name: dataset $dataset_name has no time status axis; write_rows! writes datasets whose status_axis is a time axis",
+        ),
+    )
+end
+
+function _write_rows!(
+    w::OutputsWriter,
+    record::DatasetRecord{_TimeStatus},
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    values::AbstractArray,
+    rows::UnitRange{Int},
+)
+    n = length(record.status.codes)
+    if isempty(rows) || first(rows) < 1 || last(rows) > n
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name rows $rows are outside 1:$n",
+            ),
+        )
+    end
+    buffer = _row_buffer(w, (String(model_name), String(dataset_name)), record)
+    if first(rows) < buffer.next_position
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name rows $rows are not after the rows already written or skipped (next free row $(buffer.next_position))",
+            ),
+        )
+    end
+    expected = insert!(copy(record.expected), record.status_dim, length(rows))
+    _check_values_size(model_name, dataset_name, values, Tuple(expected))
+    # Converting first makes a value that does not fit the storage type fail before the buffer
+    # changes.
+    _buffer!(record, buffer, rows, convert(Array{record.storage_type}, values))
+    return
+end
+
+function _spill_all!(w::OutputsWriter)
+    for (key, buffer) in w.row_buffers
+        _spill!(w.datasets[key], buffer)
+    end
     return
 end
 
@@ -921,7 +1041,8 @@ end
 """
 Write the status arrays exactly as HDF5 holds the data, then flush the HDF5 file to disk.
 Producers call it once per execution, so readers see the values written so far and which
-parts are `WRITTEN`. The writer must have status `RUNNING`.
+parts are `WRITTEN`. Rows that wait in a row buffer stay `UNWRITTEN`. The writer must have
+status `RUNNING`.
 """
 function Base.flush(w::OutputsWriter)
     _check_running(w)
@@ -986,8 +1107,8 @@ end
 """
     finalize!(w; status)
 
-Write the status arrays and close the HDF5 file, then rewrite `outputs.json` with `status` and
-the current time.
+Write the buffered rows and the status arrays and close the HDF5 file, then rewrite
+`outputs.json` with `status` and the current time.
 `status` is `SUCCESSFULLY_FINALIZED` or `FAILED`. The writer must have status `RUNNING`.
 `SUCCESSFULLY_FINALIZED` throws `ArgumentError` when a part of a declared dataset or table is
 `UNWRITTEN`, a declared attachment was never written, a declared system bundle directory does
@@ -1019,6 +1140,9 @@ function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
                 ),
             )
         end
+    end
+    _spill_all!(w)
+    if status == Simulation.RunStatus.SUCCESSFULLY_FINALIZED
         unwritten = _unwritten(w)
         for (uuid, name) in w.document.systems
             if !isdir(joinpath(w.dir, name))
