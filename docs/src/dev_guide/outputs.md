@@ -23,10 +23,21 @@ Write
         |
         v
   write_execution! / write_values! / write_table! / write_attachment!
+  write_rows! / write_table_rows! / mark_skipped!
+  copy_outputs_range! <.......... OutputsReader of another artifact
         |
         |  for each execution (optional)
         |-----------------------> flush
         |
+        |  to continue in another process (optional)
+        |-----------------------> close
+        |                              |
+        |                              v
+        |                        reopen_outputs_writer
+        |                              |
+        |                              v
+        |                        OutputsWriter, more writes
+        |<-----------------------------+
         v
   finalize! / abort!
         |
@@ -45,6 +56,8 @@ Read
         |------------------------------+
         v                              v
   read_dataset / read_table /     validate_components
+  read_part_status /
+  read_table_status /
   read_axis_data / open_attachment
 ```
 
@@ -68,6 +81,10 @@ Read
 | id              | The integer id of a component or of a supplemental attribute in its system                                                            |
 | uuid            | The UUID of a system                                                                                                                  |
 | execution index | The position on the execution axis, from 1                                                                                            |
+| status axis     | The axis that the status array of a dataset runs along: the execution axis, the time axis, or none                                    |
+| run axis        | The execution axis of a model, or its time axis when it has no execution axis                                                         |
+| position        | An index on the run axis, from 1                                                                                                      |
+| part status     | `UNWRITTEN`, `WRITTEN`, or `SKIPPED`: the state of one position, one dataset without a status axis, or one table row                  |
 | label           | One string entry of a component, aggregate, or label axis                                                                             |
 | aggregate axis  | An axis with one row for each set of entities that has no id of its own; each row stores a label and the ids and types of its members |
 | bundle          | The directory of one serialized system in the artifact                                                                                |
@@ -138,6 +155,9 @@ read_values, axis_names =
 `test/test_outputs_example.jl` runs this code.
 A producer that has its own key types (for example InfrastructureOptimizationModels) maps each key type to these plain values.
 
+`IS.write_system_bundle`, the hook that a package implements to write a bundle, receives a directory that is absent or empty.
+It creates the directory when it is absent and throws when it holds anything.
+
 ## Datasets of the same entry type
 
 Two datasets of one model with the same entry type, the same qualifiers, and the same axis signature must not share a row.
@@ -188,3 +208,56 @@ A domain package can reject a document with a `check` function.
 `open_outputs_writer`, `open_outputs_reader`, and `write_outputs` accept it as a keyword.
 IS calls `check(json)` with the JSON form of the document (`Dict{String, Any}`) after `validate_document`.
 The default does nothing.
+
+## Writing during a run
+
+`open_outputs_writer` creates one `UInt8` status array for each dataset and each table, with every part `UNWRITTEN`.
+The arrays are the HDF5 datasets `/<model name>/status/datasets/<dataset name>` and `/<model name>/status/tables/<table name>`.
+The codes are those of `IS.PartStatus`: `UNWRITTEN = 0`, `WRITTEN = 1`, and `SKIPPED = 2`.
+
+The status of a dataset has one code for each position of its `status_axis`, or one code for the whole dataset when it has none.
+`IS.dataset_descriptor` fills `status_axis`: the execution axis of the dataset, else its time axis, else none.
+
+`flush` writes the status arrays exactly as HDF5 holds the data, then flushes the file.
+A process killed after a `flush` leaves the flushed parts readable.
+A process killed in the middle of an HDF5 call can leave a file that does not open.
+
+A dataset is not compressed unless the producer passes `filters = ["shuffle", "deflate:3"]` to `IS.dataset_descriptor`.
+
+## Rows of a time axis
+
+`write_rows!` writes a range of rows of a dataset whose `status_axis` is a time axis.
+The rows wait in a buffer of one chunk, with the chunk length of the dataset descriptor.
+A chunk reaches HDF5, and its rows become `WRITTEN`, when its last row is written, when a later chunk starts, or at `close` or `finalize!`.
+`flush` leaves buffered rows `UNWRITTEN`.
+On each dataset, the row writes and skip marks must be ascending and must not overlap.
+A gap stays `UNWRITTEN`.
+
+`mark_skipped!` records positions of the run axis that have no values, for example after a failed solve.
+It marks them `SKIPPED` in every dataset of the model whose `status_axis` is the run axis, and they keep the fill value.
+Table rows are never skipped: a failed solve writes its stats row with `write_table_rows!`.
+
+## Close, reopen, and copy
+
+A run that is split across processes calls `close`, which writes the buffered rows and the status arrays and keeps the status `RUNNING`.
+`IS.reopen_outputs_writer` opens such an artifact to continue the run.
+
+`IS.copy_outputs_range!` joins partitions of a run that each have their own artifact.
+It copies a range of positions of one model, and the rows of the named tables, from an `OutputsReader` to a destination position of the writer.
+`WRITTEN` parts are copied, `SKIPPED` parts are marked skipped, and an `UNWRITTEN` source part throws.
+Before any write it checks that:
+
+  - the source and the destination are two artifacts;
+  - the model has the same datasets and axes in both, with equal axis data and metadata on every axis except the run axis;
+  - the run axis has the same resolution or interval in both, and equal timestamps at the source and destination positions;
+  - every destination dataset part is `UNWRITTEN` and, on a time axis, at or after the next free row;
+  - each named table has the same columns in both and covers both ranges.
+
+A dataset of the model without the run axis throws.
+
+## Reading parts
+
+`read_dataset` and `read_table` are strict: they throw when the selection holds a part that is not `WRITTEN`.
+With `require_written = false` they return the stored values, which are the fill value at an `UNWRITTEN` or `SKIPPED` part.
+`read_part_status` returns the status of each position of a dataset, and `read_table_status` the status of each row of a table.
+A file without status arrays is not read: `open_outputs_reader` throws.

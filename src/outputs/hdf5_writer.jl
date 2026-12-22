@@ -220,7 +220,10 @@ mutable struct OutputsWriter
     fingerprint::UInt64
 end
 
-"Hook that writes the bundle of a system into `dir`. Packages that own systems implement it."
+"""
+Write the bundle of `obj` into `dir`, which is absent or empty. Create `dir` when it is absent
+and throw when it holds anything. Packages that own systems implement it.
+"""
 function write_system_bundle(obj, ::AbstractString)
     throw(ArgumentError("no bundle writer for $(typeof(obj))"))
 end
@@ -1392,6 +1395,7 @@ end
 One-shot writer. `axis_data` and `check` follow the rules of `open_outputs_writer`. `values`
 is keyed by `(model_name, dataset_name)` and `tables` by `(model_name, table_name)`.
 `systems` maps a system uuid to an object that implements `write_system_bundle(obj, dir)`.
+`write_outputs` creates each bundle directory, empty, before it calls the hook.
 Throw `ArgumentError` before any write when a model of `doc` declares an attachment. Use
 `open_outputs_writer` and `write_attachment!` for such a document.
 """
