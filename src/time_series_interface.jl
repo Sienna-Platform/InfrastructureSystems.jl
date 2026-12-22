@@ -148,6 +148,13 @@ function get_time_series(
         # NotFoundError; keep the accessors' public ArgumentError contract, and
         # name the id, which is what the read was addressed by.
         if e isa InfraStore.NotFoundError
+            if _loaded_without_time_series(owner)
+                throw(
+                    ArgumentError(
+                        _loaded_without_time_series_message(summary(key), summary(owner)),
+                    ),
+                )
+            end
             throw(
                 ArgumentError(
                     "TimeSeriesKey names association_id=$(get_association_id(key)), " *

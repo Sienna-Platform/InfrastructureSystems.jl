@@ -5,10 +5,14 @@ Wraps the [`Store`](@ref) holding both the arrays and their catalog (owner
 associations and metadata) and enforces read-only mode. Owned by a `SystemData`;
 user code reaches it through the system-level time series API rather than
 directly.
+
+`loaded_without_time_series = true` marks the manager of a System loaded without its
+time series; see [`loaded_without_time_series`](@ref).
 """
 mutable struct TimeSeriesManager <: AbstractTimeSeriesManager
     data_store::Store
     read_only::Bool
+    loaded_without_time_series::Bool
 end
 
 function TimeSeriesManager(;
@@ -17,6 +21,7 @@ function TimeSeriesManager(;
     read_only = false,
     directory = nothing,
     compression = CompressionSettings(),
+    loaded_without_time_series::Bool = false,
 )
     if isnothing(directory) && haskey(ENV, TIME_SERIES_DIRECTORY_ENV_VAR)
         directory = ENV[TIME_SERIES_DIRECTORY_ENV_VAR]
@@ -34,13 +39,29 @@ function TimeSeriesManager(;
             end
         end
     end
-    return TimeSeriesManager(data_store, read_only)
+    return TimeSeriesManager(data_store, read_only, loaded_without_time_series)
 end
 
 """
 The [`Store`](@ref) holding this manager's time series arrays and their catalog.
 """
 get_data_store(mgr::TimeSeriesManager) = mgr.data_store
+
+"""
+    loaded_without_time_series(mgr::TimeSeriesManager)
+
+Return whether `mgr` belongs to a System loaded with `read_time_series_data = false`.
+
+Adding, removing, or reading a series through such a manager throws one `ArgumentError`
+that says so. Queries about which series exist, such as `has_time_series` and
+`list_time_series_metadata`, answer as for an empty store.
+"""
+loaded_without_time_series(mgr::TimeSeriesManager) = mgr.loaded_without_time_series
+
+_loaded_without_time_series(::Nothing) = false
+_loaded_without_time_series(mgr::TimeSeriesManager) = loaded_without_time_series(mgr)
+_loaded_without_time_series(owner::TimeSeriesOwners) =
+    _loaded_without_time_series(get_time_series_manager(owner))
 
 # (owner_id::Int, owner_type::String, owner_category::InfraStore.OwnerCategory)
 # for the InfraStore binding. The owner is identified by its integer id.
@@ -174,6 +195,7 @@ function add_time_series!(
     time_series::TimeSeriesData;
     features::Union{Nothing, Dict} = nothing,
 )
+    _throw_if_loaded_without_time_series(mgr, summary(time_series), summary(owner))
     _throw_if_read_only(mgr)
     check_time_series_owner(owner, time_series)
     return infrastore_add_time_series!(mgr, owner, time_series; features = features)
@@ -245,6 +267,7 @@ function compact_time_series!(mgr::TimeSeriesManager)
 end
 
 function clear_time_series!(mgr::TimeSeriesManager, component::TimeSeriesOwners)
+    _throw_if_loaded_without_time_series(mgr, "time series", summary(component))
     _throw_if_read_only(mgr)
     owner_id, category = _infrastore_owner_id_category(component)
     # One owner-scoped clear (order-independent, so it is not blocked by the
@@ -309,6 +332,11 @@ function remove_time_series!(
     interval::Union{Nothing, Dates.Period} = nothing,
     features::Union{Nothing, Dict} = nothing,
 )
+    _throw_if_loaded_without_time_series(
+        mgr,
+        _time_series_label(time_series_type, name),
+        summary(owner),
+    )
     _throw_if_read_only(mgr)
     store = get_data_store(mgr)
     owner_id, category = _infrastore_owner_id_category(owner)
@@ -367,12 +395,33 @@ function remove_time_series!(
     owner::TimeSeriesOwners,
     key::TimeSeriesKey,
 )
+    _throw_if_loaded_without_time_series(mgr, summary(key), summary(owner))
     _throw_if_read_only(mgr)
     infrastore_remove_time_series!(get_data_store(mgr), owner, key)
     return
 end
 
+_time_series_label(::Type{T}, name::AbstractString) where {T <: TimeSeriesData} =
+    "$(nameof(T)) time series \"$name\""
+
+_loaded_without_time_series_message(series::AbstractString, owner::AbstractString) =
+    "$series of $owner cannot be used: the System was loaded without time series " *
+    "(read_time_series_data = false). Load it with read_time_series_data = true to " *
+    "add, remove, or read time series."
+
+function _throw_if_loaded_without_time_series(
+    mgr::TimeSeriesManager,
+    series::AbstractString,
+    owner::AbstractString,
+)
+    if loaded_without_time_series(mgr)
+        throw(ArgumentError(_loaded_without_time_series_message(series, owner)))
+    end
+    return
+end
+
 function _throw_if_read_only(mgr::TimeSeriesManager)
+    _throw_if_loaded_without_time_series(mgr, "time series", "this System")
     if mgr.read_only
         throw(ArgumentError("Time series operation is not allowed in read-only mode."))
     end
