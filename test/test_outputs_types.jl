@@ -46,7 +46,7 @@ end
     dataset = IS.OutputDataset(
         "pipe_flow", "FlowVariable", Dict{String, String}(),
         Dict{String, IS.AnnotationValue}(), ["time", "Pipe"], "f64", "NaN",
-        "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"],
+        "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"], "time",
     )
     @test IS.dataset_path("m", dataset) == "/m/datasets/pipe_flow"
     @test IS.get_axis_names(dataset) == ["time", "Pipe"]
@@ -75,7 +75,7 @@ end
     dataset = IS.OutputDataset(
         "pipe_flow", "FlowVariable", Dict{String, String}(),
         Dict{String, IS.AnnotationValue}(), ["time"], "f32", "NaN",
-        "VolumeFlow", IS.NU, "m3/s", [3], ["shuffle", "deflate:5"],
+        "VolumeFlow", IS.NU, "m3/s", [3], ["shuffle", "deflate:5"], "time",
     )
     model = IS.OutputsModel(;
         name = "model", model_type = "emulation", source_data_uuid = "u",
@@ -100,6 +100,7 @@ end
     @test IS.get_dtype(dataset) == "f32"
     @test IS.get_fill_value(dataset) == "NaN"
     @test IS.get_filters(dataset) == ["shuffle", "deflate:5"]
+    @test IS.get_status_axis(dataset) == "time"
     @test IS.get_dtype(column) == "i32"
 end
 

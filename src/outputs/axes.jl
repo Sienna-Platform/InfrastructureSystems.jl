@@ -79,6 +79,38 @@ takes_axis_data(::OutputAxis) = false
 takes_axis_data(::ComponentAxis) = true
 takes_axis_data(::AggregateAxis) = true
 
+_is_time_axis(::OutputAxis) = false
+_is_time_axis(::TimeAxis) = true
+
+# The `status_axis` of a dataset with these axes.
+function _expected_status_axis(axis_names::Vector{String})::String
+    for name in (axis_name(ExecutionAxis), axis_name(TimeAxis))
+        if name in axis_names
+            return name
+        end
+    end
+    return ""
+end
+
+function _expected_status_axis(axes::AbstractVector{<:OutputAxis})::String
+    return _expected_status_axis(String[axis_name(axis) for axis in axes])
+end
+
+# The axis whose indices are the positions of the model.
+function _run_axis(model::OutputsModel)::OutputAxis
+    for has_role in (is_append_axis, _is_time_axis)
+        i = findfirst(has_role, model.axes)
+        if !isnothing(i)
+            return model.axes[i]
+        end
+    end
+    throw(
+        ArgumentError(
+            "model $(model.name) has no execution or time axis, so it has no positions",
+        ),
+    )
+end
+
 # Component and aggregate rows are entities; only they tell apart the rows of two datasets
 # with the same entry type, qualifiers, and axis signature.
 _is_entity_axis(::OutputAxis) = false
@@ -192,6 +224,27 @@ function _check_unique(message::AbstractString, names)
     return
 end
 
+function _status_axis_text(status_axis::String)::String
+    if isempty(status_axis)
+        return "null"
+    end
+    return repr(status_axis)
+end
+
+function _check_status_axes(model::OutputsModel)
+    for dataset in model.datasets
+        expected = _expected_status_axis(dataset.axes)
+        if dataset.status_axis != expected
+            throw(
+                ArgumentError(
+                    "model $(model.name): dataset $(dataset.name) has status_axis $(_status_axis_text(dataset.status_axis)), expected $(_status_axis_text(expected))",
+                ),
+            )
+        end
+    end
+    return
+end
+
 # The schema requires the execution and horizon axes and forbids a time axis under the flag.
 function _check_realized_values(model_name::String, model::OutputsModel)
     if !model.supports_realized_values_post_calculation
@@ -257,6 +310,27 @@ function _check_model(doc::OutputsDocument, model::OutputsModel)
     return
 end
 
+function _check_listed_once(execution_order::Vector{String})
+    listed = Set{String}()
+    for name in execution_order
+        if name in listed
+            throw(ArgumentError("execution_order lists model \"$name\" more than once"))
+        end
+        push!(listed, name)
+    end
+    return
+end
+
+function _check_every_model_listed(doc::OutputsDocument)
+    execution_order = get_simulation(doc).execution_order
+    for model in doc.models
+        if !(model.name in execution_order)
+            throw(ArgumentError("execution_order does not list model \"$(model.name)\""))
+        end
+    end
+    return
+end
+
 # Default `check` of the outputs reader and writer.
 _no_document_check(::Dict{String, Any}) = nothing
 
@@ -269,12 +343,15 @@ _plain_json(x) = x
 _document_json(doc::OutputsDocument) = _plain_json(_encode_document(doc))::Dict{String, Any}
 
 """
-Check an outputs document. First validate it against the outputs JSON schema. That step
-throws a `SchemaValidationError` of the OpenAPI runtime for a value that breaks a schema
-rule. It throws `ArgumentError` for a value that has no schema form, such as a duration that
-is not a whole number of minutes. Then apply the cross-reference rules that the schema cannot
-express, which throw an `ArgumentError` that names the model and the offending axis name or
-dataset name. Return `nothing`.
+Check an outputs document. First check that each dataset's `status_axis` is its execution
+axis, else its time axis, else `""`, and that the `execution_order` of a simulation document
+repeats no model. These throw an `ArgumentError`. Then validate the document against the
+outputs JSON schema. That step throws a `SchemaValidationError` of the OpenAPI runtime for a
+value that breaks a schema rule. It throws `ArgumentError` for a value that has no schema
+form, such as a duration that is not a whole number of minutes. Then apply the
+cross-reference rules that the schema cannot express, which throw an `ArgumentError` that
+names the model and the offending axis name or dataset name. One of them is that
+`execution_order` lists every model of the document. Return `nothing`.
 
 One rule is the same-entry-type rule: datasets of one model with the same entry type,
 qualifiers, and [`axis_signature`](@ref) must not share a row. Without axis data, two such
@@ -283,6 +360,11 @@ at every component or aggregate position and none of those axes has length 0.
 [`open_outputs_writer`](@ref) and [`validate_components`](@ref) compare the rows.
 """
 function validate_document(doc::OutputsDocument)
+    # The schema holds these two rules too; these errors name the model and the dataset.
+    foreach(_check_status_axes, doc.models)
+    if has_simulation(doc)
+        _check_listed_once(get_simulation(doc).execution_order)
+    end
     _encode_document(doc)
     owners = Dict{String, String}()
     for (uuid, name) in doc.systems
@@ -320,6 +402,9 @@ function validate_document(doc::OutputsDocument)
         end
     end
     _check_unique("document: duplicate model name", (model.name for model in doc.models))
+    if has_simulation(doc)
+        _check_every_model_listed(doc)
+    end
     for model in doc.models
         _check_model(doc, model)
     end

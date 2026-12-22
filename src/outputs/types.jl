@@ -76,7 +76,8 @@ const AnnotationValue = Union{String, Int64, Float64, Bool}
 Description of one dataset of the HDF5 file. `name` identifies the dataset in its model.
 `entry_type` names the producer's type for the values. `qualifiers` holds named constants
 that tell apart datasets of one entry type on the same rows. `annotations` holds facts that
-only the readers of one convention use.
+only the readers of one convention use. `status_axis` is the axis the status array runs
+along, `""` when the dataset has one status cell; [`dataset_descriptor`](@ref) fills it.
 """
 struct OutputDataset
     name::String
@@ -91,6 +92,7 @@ struct OutputDataset
     units::String
     chunks::Vector{Int}
     filters::Vector{String}
+    status_axis::String
 end
 
 """
@@ -425,6 +427,24 @@ get_fill_value(dataset::OutputDataset) = dataset.fill_value
 Return the `filters` of the `OutputDataset`.
 """
 get_filters(dataset::OutputDataset) = dataset.filters
+
+"""
+Return `true` when the status array of the `OutputDataset` runs along one of its axes, that
+is, when the dataset has an execution or a time axis.
+"""
+has_status_axis(dataset::OutputDataset) = !isempty(dataset.status_axis)
+
+"""
+Return the name of the axis that the status array of the `OutputDataset` runs along: the
+execution axis when the dataset has one, otherwise the time axis. Throw `ArgumentError` for
+a dataset with neither; see [`has_status_axis`](@ref).
+"""
+function get_status_axis(dataset::OutputDataset)
+    if !has_status_axis(dataset)
+        throw(ArgumentError("dataset $(dataset.name) has no status axis"))
+    end
+    return dataset.status_axis
+end
 
 """
 Return the `columns` of the `ComponentAxis`.

@@ -23,7 +23,7 @@ end
 @testset "outputs.json parses into typed document" begin
     m = IS.read_outputs_document(outputs_fixture("simulation"))
     @test IS.has_simulation(m)
-    @test IS.get_simulation(m).execution_order == ["Plan", "Operate"]
+    @test IS.get_simulation(m).execution_order == ["Plan", "Operate", "Emulate"]
     plan = outputs_model(m, "Plan")
     @test typeof(outputs_axis(plan, "execution")) === IS.ExecutionAxis
     @test typeof(outputs_axis(plan, "horizon")) === IS.HorizonAxis

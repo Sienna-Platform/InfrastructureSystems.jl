@@ -104,7 +104,9 @@ end
         (
             "horizon without execution",
             m -> (
-                filter!(!=("execution"), first_ds(m).axes); pop!(first_ds(m).chunks)
+                filter!(!=("execution"), first_ds(m).axes);
+                pop!(first_ds(m).chunks);
+                set_first_ds!(m, _with(first_ds(m); status_axis = ""))
             ),
             r"/axes: contains",
         ),

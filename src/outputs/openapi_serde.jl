@@ -270,6 +270,17 @@ function _check_json_values(dataset::OutputDataset, model_name::AbstractString)
     return
 end
 
+# The schema spells a dataset without a status axis as `null`.
+function _status_axis_to_openapi(status_axis::String)
+    if isempty(status_axis)
+        return nothing
+    end
+    return status_axis
+end
+
+_status_axis_from_openapi(::Nothing) = ""
+_status_axis_from_openapi(status_axis::String) = status_axis
+
 function to_openapi(dataset::OutputDataset, model_name::AbstractString)
     _check_json_values(dataset, model_name)
     return InfrastructureOutputSchemas.Dataset(;
@@ -288,6 +299,7 @@ function to_openapi(dataset::OutputDataset, model_name::AbstractString)
         layout = InfrastructureOutputSchemas.DatasetLayout(;
             chunks = dataset.chunks,
             filters = get_filters(dataset),
+            status_axis = _status_axis_to_openapi(dataset.status_axis),
         ),
         path = dataset_path(model_name, dataset),
     )
@@ -520,6 +532,7 @@ function from_openapi(
         dataset.units,
         dataset.layout.chunks,
         dataset.layout.filters,
+        _status_axis_from_openapi(dataset.layout.status_axis),
     )
     expected = dataset_path(model_name, result)
     if dataset.path != expected

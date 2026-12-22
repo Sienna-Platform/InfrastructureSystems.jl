@@ -71,8 +71,11 @@ an integer in the `Int64` range. `unit_system` is `IS.SU`,
 `IS.CU`, or `IS.NU`; `natural_units` gives the `allowed_units` entry (for example `"rad"`)
 and is required only for `IS.NU`. The chunk size is 1 on an append axis and at least 1 on
 every axis. A chunk holds at most `MAX_CHUNK_BYTES`: the axes that `shrinks_first` marks
-shrink first, then the other non-append axes in order. Throw `ArgumentError` that names the
-dataset for a bad name, qualifier key, annotation value, or dtype.
+shrink first, then the other non-append axes in order. The default is no filters;
+`filters = ["shuffle", "deflate:3"]` turns compression on. The descriptor fills
+`status_axis`: the execution axis of `axes`, else its time axis, else `""`. Throw
+`ArgumentError` that names the dataset for a bad name, qualifier key, annotation value, or
+dtype.
 """
 function dataset_descriptor(
     name::AbstractString,
@@ -84,7 +87,7 @@ function dataset_descriptor(
     qualifiers::AbstractDict{<:AbstractString, <:AbstractString} = Dict{String, String}(),
     annotations::AbstractDict{<:AbstractString} = Dict{String, AnnotationValue}(),
     dtype::String = "f64",
-    filters::Vector{String} = ["shuffle", "deflate:3"],
+    filters::Vector{String} = String[],
 )
     if !occursin(_PATH_NAME_REGEX, name)
         throw(
@@ -120,5 +123,6 @@ function dataset_descriptor(
         output_units(unit_system, natural_units, entry_type),
         _chunk_shape(axes, sizeof(_DTYPES[dtype][1])),
         filters,
+        _expected_status_axis(axes),
     )
 end

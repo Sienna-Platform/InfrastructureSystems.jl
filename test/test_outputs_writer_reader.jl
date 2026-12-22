@@ -140,6 +140,7 @@ function _with_extras(m::IS.OutputsDocument)
         "1",
         [1, 76, 48],
         String[],
+        "execution",
     )
     tbl = IS.OutputTable(
         "notes",

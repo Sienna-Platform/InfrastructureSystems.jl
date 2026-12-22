@@ -67,7 +67,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "time"
           },
           "path": "/model/datasets/JunctionPressure__Junction",
           "annotations": {
@@ -92,7 +93,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "time"
           },
           "path": "/model/datasets/SolverConverged",
           "annotations": {

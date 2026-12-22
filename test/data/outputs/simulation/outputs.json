@@ -17,7 +17,8 @@
     "num_steps": 7,
     "execution_order": [
       "Plan",
-      "Operate"
+      "Operate",
+      "Emulate"
     ]
   },
   "models": [
@@ -92,7 +93,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "execution"
           },
           "path": "/Plan/datasets/FlowVariable__Compressor",
           "annotations": {
@@ -121,7 +123,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "execution"
           },
           "path": "/Plan/datasets/RunVariable__Compressor",
           "annotations": {
@@ -150,7 +153,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "execution"
           },
           "path": "/Plan/datasets/CompressorReserveVariable__CompressorReserve__Reserve_Up",
           "annotations": {
@@ -179,7 +183,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "execution"
           },
           "path": "/Plan/datasets/CompressionCostExpression__Compressor",
           "annotations": {
@@ -293,7 +298,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "execution"
           },
           "path": "/Operate/datasets/FlowVariable__Compressor",
           "annotations": {
@@ -322,7 +328,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "execution"
           },
           "path": "/Operate/datasets/FlowVariable__pipe_groups",
           "annotations": {
@@ -351,7 +358,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "execution"
           },
           "path": "/Operate/datasets/JunctionBalanceConstraint__Junction",
           "annotations": {
@@ -440,7 +448,8 @@
             "filters": [
               "shuffle",
               "deflate:3"
-            ]
+            ],
+            "status_axis": "time"
           },
           "path": "/Emulate/datasets/FlowVariable__Compressor",
           "annotations": {

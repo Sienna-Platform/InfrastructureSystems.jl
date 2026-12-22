@@ -28,7 +28,7 @@ end
     dataset = IS.OutputDataset(
         "pipe_flow", "FlowVariable", Dict{String, String}(),
         Dict{String, IS.AnnotationValue}(), ["time", "Pipe"], "f64", "NaN",
-        "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"],
+        "VolumeFlow", IS.NU, "m3/s", [3, 2], ["shuffle"], "time",
     )
     wire = IS.to_openapi(dataset, "m")
     @test wire.path == "/m/datasets/pipe_flow"
@@ -36,6 +36,7 @@ end
     @test typeof(wire.annotations) == IS.OpenAPI.Runtime.Absent
     @test string(wire.unit_system) == "NATURAL_UNITS"
     @test wire.layout.chunks == [3, 2]
+    @test wire.layout.status_axis == "time"
     table = IS.OutputTable("stats", 2, [IS.OutputColumn("execution", "i64")])
     @test IS.to_openapi(table, "m").group == "/m/tables/stats"
 end

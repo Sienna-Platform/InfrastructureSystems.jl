@@ -110,7 +110,7 @@ _raw_column(raw, i) = _raw_uc(raw)["tables"][1]["columns"][i]
     expect_schema_invalid(
         _set_dataset!(
             _sim_meta(), "Plan", 1,
-            _with(d; axes = String[]),
+            _with(d; axes = String[], status_axis = ""),
         ),
         r"/axes: minItems",
     )
@@ -598,7 +598,7 @@ end
     entry = outputs_model(m, "model")
     entry.datasets[1] = _with(
         d; axes = ["Compressor", "horizon"],
-        chunks = [76, 48],
+        chunks = [76, 48], status_axis = "",
     )
     expect_schema_invalid(m, r"/axes: contains")
     path = outputs_fixture_with(raw -> (raw["kind"] = "GasFlow"), "single")
