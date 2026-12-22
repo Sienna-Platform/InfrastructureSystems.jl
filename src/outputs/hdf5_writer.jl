@@ -213,7 +213,7 @@ mutable struct OutputsWriter
     file::HDF5.File
     datasets::Dict{Tuple{String, String}, DatasetRecord}
     tables::Dict{Tuple{String, String}, _StatusArray}
-    # Only the datasets that `write_rows!` was called for have an entry.
+    # Only the datasets that `write_rows!` or `mark_skipped!` buffered rows for have an entry.
     row_buffers::Dict{Tuple{String, String}, _RowBuffer}
     attachments_written::Set{Tuple{String, String}}
     # Hash of the encoded document at open. A copy would double the manifest memory.
@@ -772,7 +772,7 @@ end
 
 Write `values` (Julia order, every axis except `execution`) into slice `execution_index`
 of the dataset with the name `dataset_name`, and set the status of that execution to
-`WRITTEN`.
+`WRITTEN`. Throw `ArgumentError` when the execution is `SKIPPED`.
 """
 function write_execution!(
     w::OutputsWriter,
@@ -814,6 +814,13 @@ function _write_execution!(
             ),
         )
     end
+    if record.status.codes[execution_index] == UInt8(PartStatus.SKIPPED)
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name execution $execution_index is SKIPPED",
+            ),
+        )
+    end
     _check_values_size(model_name, dataset_name, values, Tuple(record.expected))
     record.h5_dataset[_status_index(record, execution_index)...] =
         convert(Array{record.storage_type}, values)
@@ -825,8 +832,8 @@ end
     write_values!(w, model_name, dataset_name, values)
 
 Write the whole dataset with the name `dataset_name`, and set the status of every part to
-`WRITTEN`. The size of `values` must equal the dataset size. Throw `ArgumentError` when rows
-from `write_rows!` wait in the row buffer.
+`WRITTEN`. The size of `values` must equal the dataset size. Throw `ArgumentError` when a
+position is `SKIPPED` or rows wait in the row buffer.
 """
 function write_values!(
     w::OutputsWriter,
@@ -838,7 +845,8 @@ function write_values!(
     record = _record(w, model_name, dataset_name)
     _check_values_size(model_name, dataset_name, values, size(record.h5_dataset))
     key = (String(model_name), String(dataset_name))
-    if haskey(w.row_buffers, key) && _has_rows(w.row_buffers[key])
+    rows_wait = haskey(w.row_buffers, key) && _has_rows(w.row_buffers[key])
+    if rows_wait || UInt8(PartStatus.SKIPPED) in record.status.codes
         throw(
             ArgumentError(
                 "model $model_name: dataset $dataset_name has SKIPPED positions or rows waiting in the row buffer; write_values! cannot overwrite them",
@@ -873,6 +881,30 @@ function _row_buffer(
             something(last_done, 0) + 1,
         )
     end
+end
+
+# `what` names the selection in the error.
+function _check_range(what::String, selected::UnitRange{Int}, n::Int)
+    if isempty(selected) || first(selected) < 1 || last(selected) > n
+        throw(ArgumentError("$what $selected are outside 1:$n"))
+    end
+    return
+end
+
+function _check_ascending(
+    buffer::_RowBuffer,
+    model_name::AbstractString,
+    dataset_name::AbstractString,
+    rows::UnitRange{Int},
+)
+    if first(rows) < buffer.next_position
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name rows $rows are not after the rows already written or skipped (next free row $(buffer.next_position))",
+            ),
+        )
+    end
+    return
 end
 
 """
@@ -921,27 +953,106 @@ function _write_rows!(
     values::AbstractArray,
     rows::UnitRange{Int},
 )
-    n = length(record.status.codes)
-    if isempty(rows) || first(rows) < 1 || last(rows) > n
-        throw(
-            ArgumentError(
-                "model $model_name: dataset $dataset_name rows $rows are outside 1:$n",
-            ),
-        )
-    end
+    _check_range(
+        "model $model_name: dataset $dataset_name rows", rows, length(record.status.codes),
+    )
     buffer = _row_buffer(w, (String(model_name), String(dataset_name)), record)
-    if first(rows) < buffer.next_position
-        throw(
-            ArgumentError(
-                "model $model_name: dataset $dataset_name rows $rows are not after the rows already written or skipped (next free row $(buffer.next_position))",
-            ),
-        )
-    end
+    _check_ascending(buffer, model_name, dataset_name, rows)
     expected = insert!(copy(record.expected), record.status_dim, length(rows))
     _check_values_size(model_name, dataset_name, values, Tuple(expected))
     # Converting first makes a value that does not fit the storage type fail before the buffer
     # changes.
     _buffer!(record, buffer, rows, convert(Array{record.storage_type}, values))
+    return
+end
+
+"""
+    mark_skipped!(w, model_name, positions)
+
+Set the status of `positions` to `SKIPPED` in every dataset of the model whose `status_axis`
+is the run axis of the model: its execution axis, or its time axis when it has no execution
+axis. The skipped parts keep the fill value. Other datasets do not change. Table rows are
+never skipped: a failed solve writes its stats row. On a time axis, the skipped rows follow
+the ascending rule and the buffering of [`write_rows!`](@ref).
+
+Throw `ArgumentError`, before any change, when `positions` is empty or outside the run axis,
+when an execution is not `UNWRITTEN`, or when a row is not after the rows already written or
+skipped.
+"""
+function mark_skipped!(
+    w::OutputsWriter,
+    model_name::AbstractString,
+    positions::UnitRange{Int},
+)
+    _check_running(w)
+    model = _find_model(w.document, model_name)
+    run_axis = _run_axis(model)
+    _check_range("model $model_name: positions", positions, axis_length(run_axis))
+    names = String[
+        dataset.name for dataset in model.datasets if
+        has_status_axis(dataset) && get_status_axis(dataset) == axis_name(run_axis)
+    ]
+    for name in names
+        _check_skip(w, _record(w, model_name, name), model_name, name, positions)
+    end
+    for name in names
+        _skip!(w, _record(w, model_name, name), model_name, name, positions)
+    end
+    return
+end
+
+function _check_skip(
+    ::OutputsWriter,
+    record::DatasetRecord{_ExecutionStatus},
+    model_name::AbstractString,
+    dataset_name::String,
+    positions::UnitRange{Int},
+)
+    codes = record.status.codes
+    taken = filter(p -> codes[p] != UInt8(PartStatus.UNWRITTEN), positions)
+    if !isempty(taken)
+        listing = _status_listing(taken, PartStatus.Value.(codes[taken]))
+        throw(
+            ArgumentError(
+                "model $model_name: dataset $dataset_name positions $listing are not UNWRITTEN; mark_skipped! takes UNWRITTEN positions only",
+            ),
+        )
+    end
+    return
+end
+
+function _check_skip(
+    w::OutputsWriter,
+    record::DatasetRecord{_TimeStatus},
+    model_name::AbstractString,
+    dataset_name::String,
+    positions::UnitRange{Int},
+)
+    buffer = _row_buffer(w, (String(model_name), dataset_name), record)
+    _check_ascending(buffer, model_name, dataset_name, positions)
+    return
+end
+
+function _skip!(
+    ::OutputsWriter,
+    record::DatasetRecord{_ExecutionStatus},
+    ::AbstractString,
+    ::String,
+    positions::UnitRange{Int},
+)
+    _set_status!(record.status, positions, PartStatus.SKIPPED)
+    return
+end
+
+function _skip!(
+    w::OutputsWriter,
+    record::DatasetRecord{_TimeStatus},
+    model_name::AbstractString,
+    dataset_name::String,
+    positions::UnitRange{Int},
+)
+    buffer = _row_buffer(w, (String(model_name), dataset_name), record)
+    _buffer!(record, buffer, positions, _SkippedRows())
     return
 end
 
@@ -966,27 +1077,73 @@ function write_table!(
 )
     _check_running(w)
     table = _find_table(w.document, model_name, table_name)
+    _check_columns(model_name, table, columns)
+    _write_columns!(w, model_name, table, columns, 1:(table.length))
+    return
+end
+
+"""
+    write_table_rows!(w, model_name, table_name, columns::NamedTuple, rows)
+
+Write `rows` of the table and set their status to `WRITTEN`. `columns` holds one vector of
+length `length(rows)` for each declared column. The rows go to HDF5 without a buffer, in any
+order, and a later call may overwrite them. Throw `ArgumentError`, before any write, when the
+columns differ from the document, or when `rows` or the length of a column do not fit.
+"""
+function write_table_rows!(
+    w::OutputsWriter,
+    model_name::AbstractString,
+    table_name::AbstractString,
+    columns::NamedTuple,
+    rows::UnitRange{Int},
+)
+    _check_running(w)
+    table = _find_table(w.document, model_name, table_name)
+    _check_columns(model_name, table, columns)
+    _check_range("model $model_name: table $table_name rows", rows, table.length)
+    _write_columns!(w, model_name, table, columns, rows)
+    return
+end
+
+function _check_columns(
+    model_name::AbstractString,
+    table::OutputTable,
+    columns::NamedTuple,
+)
     if Set(keys(columns)) != Set(Symbol(column.name) for column in table.columns)
         throw(
             ArgumentError(
-                "model $model_name: table $table_name columns $(collect(keys(columns))) differ from the document",
+                "model $model_name: table $(table.name) columns $(collect(keys(columns))) differ from the document",
             ),
         )
     end
+    return
+end
+
+function _write_columns!(
+    w::OutputsWriter,
+    model_name::AbstractString,
+    table::OutputTable,
+    columns::NamedTuple,
+    rows::UnitRange{Int},
+)
     for column in table.columns
-        v = columns[Symbol(column.name)]
-        if length(v) != table.length
+        n = length(columns[Symbol(column.name)])
+        if n != length(rows)
             throw(
                 ArgumentError(
-                    "model $model_name: table $table_name column $(column.name) has length $(length(v)), expected $(table.length)",
+                    "model $model_name: table $(table.name) column $(column.name) has length $n, expected $(length(rows))",
                 ),
             )
         end
-        w.file[string(table_group(model_name, table), "/", column.name)][:] =
-            convert(Array{_column_storage_type(get_dtype(column))}, v)
     end
-    status = w.tables[(String(model_name), String(table_name))]
-    _set_status!(status, 1:(table.length), PartStatus.WRITTEN)
+    for column in table.columns
+        w.file[string(table_group(model_name, table), "/", column.name)][rows] = convert(
+            Array{_column_storage_type(get_dtype(column))},
+            columns[Symbol(column.name)],
+        )
+    end
+    _set_status!(w.tables[(String(model_name), table.name)], rows, PartStatus.WRITTEN)
     return
 end
 
@@ -1110,8 +1267,9 @@ end
 Write the buffered rows and the status arrays and close the HDF5 file, then rewrite
 `outputs.json` with `status` and the current time.
 `status` is `SUCCESSFULLY_FINALIZED` or `FAILED`. The writer must have status `RUNNING`.
-`SUCCESSFULLY_FINALIZED` throws `ArgumentError` when a part of a declared dataset or table is
-`UNWRITTEN`, a declared attachment was never written, a declared system bundle directory does
+`SUCCESSFULLY_FINALIZED` accepts a dataset position that is `WRITTEN` or `SKIPPED` and requires
+every table row `WRITTEN`. It throws `ArgumentError` when a part of a declared dataset or table
+is `UNWRITTEN`, a declared attachment was never written, a declared system bundle directory does
 not exist, or the document changed after `open_outputs_writer`. The writer keeps status
 `RUNNING` then, and `finalize!` with `FAILED` stays possible.
 When the JSON write fails, the writer keeps status `RUNNING` and `finalize!` can run again.
