@@ -621,6 +621,17 @@ function _initialize_column!(h5_column::HDF5.Dataset, ::Type{String}, n::Int)
     return
 end
 
+# Close the file while an error propagates. A failure to close must not replace that error.
+function _close_after_error(f::HDF5.File, path::String)
+    try
+        close(f)
+    catch e
+        @warn "could not close the outputs HDF5 file $path after an error" exception =
+            (e, catch_backtrace())
+    end
+    return
+end
+
 # Create the file and close it again when populating fails.
 function _create_h5(
     path::String,
@@ -660,12 +671,7 @@ function _create_h5(
         end
         return f, records, tables
     catch
-        try
-            close(f)
-        catch e
-            @warn "could not close the outputs HDF5 file $(path) after a failed create" exception =
-                (e, catch_backtrace())
-        end
+        _close_after_error(f, path)
         rethrow()
     end
 end
@@ -913,9 +919,10 @@ end
 Write `values` (Julia order, every axis of the dataset) into `rows` of a dataset whose
 `status_axis` is a time axis. Successive calls must give ascending rows that do not overlap; a
 gap stays `UNWRITTEN`. The rows wait in a buffer. A chunk reaches HDF5, and its rows become
-`WRITTEN`, when its last row is written, when a later chunk starts, or at `finalize!`. `flush`
-leaves buffered rows `UNWRITTEN`. Throw `ArgumentError` when the dataset has no time status
-axis, or when `rows` or the size of `values` do not fit.
+`WRITTEN`, when its last row is written, when a later chunk starts, or at `close` or
+`finalize!`. `flush` leaves buffered rows `UNWRITTEN`. Throw `ArgumentError` when the dataset
+has no time status axis, when `rows` start before the next free row, or when `rows` or the size
+of `values` do not fit.
 """
 function write_rows!(
     w::OutputsWriter,
@@ -1151,8 +1158,8 @@ end
     write_attachment!(f, w, model_name, attachment_name)
 
 Create the HDF5 group of a declared attachment and call `f(group)` to fill it. IS does not
-read or check the group contents. An error in `f` propagates and leaves the attachment
-unwritten. A later call replaces the group that a failed call left.
+read or check the group contents. An error in `f` deletes the group and propagates. The
+attachment is then unwritten, and a later call can write it.
 Throws `ArgumentError` when the attachment is not declared or is already written.
 """
 function write_attachment!(
@@ -1172,15 +1179,15 @@ function write_attachment!(
         )
     end
     path = attachment_path(model_name, attachment_name)
-    if haskey(w.file, path)
-        HDF5.delete_object(w.file, path)
-    end
     group = HDF5.create_group(w.file, path)
     try
         f(group)
-    finally
+    catch
         close(group)
+        HDF5.delete_object(w.file, path)
+        rethrow()
     end
+    close(group)
     push!(w.attachments_written, key)
     return
 end
@@ -1192,6 +1199,20 @@ function _write_statuses!(w::OutputsWriter)
     for status in values(w.tables)
         _write_status!(status)
     end
+    return
+end
+
+# Write the status arrays, then close the HDF5 handles and the file.
+function _close_file!(w::OutputsWriter)
+    _write_statuses!(w)
+    for record in values(w.datasets)
+        close(record.h5_dataset)
+        close(record.status.h5)
+    end
+    for status in values(w.tables)
+        close(status.h5)
+    end
+    close(w.file)
     return
 end
 
@@ -1272,7 +1293,10 @@ every table row `WRITTEN`. It throws `ArgumentError` when a part of a declared d
 is `UNWRITTEN`, a declared attachment was never written, a declared system bundle directory does
 not exist, or the document changed after `open_outputs_writer`. The writer keeps status
 `RUNNING` then, and `finalize!` with `FAILED` stays possible.
-When the JSON write fails, the writer keeps status `RUNNING` and `finalize!` can run again.
+On a closed writer, `FAILED` rewrites `outputs.json` only, and `SUCCESSFULLY_FINALIZED` throws
+`ArgumentError`: reopen the artifact with [`reopen_outputs_writer`](@ref) first.
+When the JSON write fails, the writer keeps status `RUNNING` and its HDF5 file is closed, so the
+rules of a closed writer apply to the next `finalize!`.
 """
 function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
     if !_is_running(w.document)
@@ -1291,6 +1315,13 @@ function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
         )
     end
     if status == Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+        if !isopen(w.file)
+            throw(
+                ArgumentError(
+                    "outputs writer for $(w.dir) is closed; reopen it with reopen_outputs_writer before finalize! with SUCCESSFULLY_FINALIZED",
+                ),
+            )
+        end
         if hash(_encode_document(w.document)) != w.fingerprint
             throw(
                 ArgumentError(
@@ -1299,7 +1330,9 @@ function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
             )
         end
     end
-    _spill_all!(w)
+    if isopen(w.file)
+        _spill_all!(w)
+    end
     if status == Simulation.RunStatus.SUCCESSFULLY_FINALIZED
         unwritten = _unwritten(w)
         for (uuid, name) in w.document.systems
@@ -1316,16 +1349,8 @@ function finalize!(w::OutputsWriter; status::Simulation.RunStatus.Value)
             )
         end
     end
-    _write_statuses!(w)
-    for record in values(w.datasets)
-        close(record.h5_dataset)
-        close(record.status.h5)
-    end
-    for status in values(w.tables)
-        close(status.h5)
-    end
     if isopen(w.file)
-        close(w.file)
+        _close_file!(w)
     end
     stamp = TimeZones.now(TimeZones.tz"UTC")
     doc = with_status(w.document, status; created_at = stamp)
@@ -1337,8 +1362,9 @@ end
 """
     abort!(w)
 
-Mark the run `FAILED` when possible and always close the file. Never throws. Public: the
-producers of outputs call it when a write fails.
+Mark the run `FAILED` when possible and always close the file. A writer that `close` already
+closed is marked `FAILED` too. Never throws. Public: the producers of outputs call it when a
+write fails.
 """
 function abort!(w::OutputsWriter)
     if _is_running(w.document)

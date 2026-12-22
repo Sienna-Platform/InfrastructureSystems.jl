@@ -266,6 +266,7 @@ include("outputs/part_status.jl")
 include("outputs/row_buffer.jl")
 include("outputs/hdf5_writer.jl")
 include("outputs/reader.jl")
+include("outputs/reopen.jl")
 include("outputs/validate_components.jl")
 include("InfrastructureMatrices/InfrastructureMatrices.jl")
 

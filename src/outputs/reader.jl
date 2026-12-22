@@ -18,17 +18,10 @@ exists. Warn when the status is `RUNNING`: the run is in progress or ended witho
 status, and datasets can be partly written.
 """
 function open_outputs_reader(dir::AbstractString; check::Function = _no_document_check)
-    json_path = joinpath(dir, _JSON_FILE_NAME)
-    if !isfile(json_path)
-        throw(ArgumentError("artifact $dir has no $_JSON_FILE_NAME"))
+    doc = _read_artifact_document(dir, check)
+    HDF5.h5open(joinpath(dir, _H5_FILE_NAME), "r") do f
+        _check_status_arrays(f, dir, doc)
     end
-    doc = read_outputs_document(json_path)
-    validate_document(doc)
-    check(_document_json(doc))
-    if !isfile(joinpath(dir, _H5_FILE_NAME))
-        throw(ArgumentError("artifact $dir has no $_H5_FILE_NAME"))
-    end
-    _check_status_arrays(dir, doc)
     for (uuid, name) in doc.systems
         if !isdir(joinpath(dir, name))
             throw(
@@ -44,7 +37,22 @@ function open_outputs_reader(dir::AbstractString; check::Function = _no_document
     return OutputsReader(String(dir), doc)
 end
 
-function _check_status_arrays(dir::AbstractString, doc::OutputsDocument)
+# The validated document of the artifact in `dir`, which holds both artifact files.
+function _read_artifact_document(dir::AbstractString, check::Function)
+    json_path = joinpath(dir, _JSON_FILE_NAME)
+    if !isfile(json_path)
+        throw(ArgumentError("artifact $dir has no $_JSON_FILE_NAME"))
+    end
+    doc = read_outputs_document(json_path)
+    validate_document(doc)
+    check(_document_json(doc))
+    if !isfile(joinpath(dir, _H5_FILE_NAME))
+        throw(ArgumentError("artifact $dir has no $_H5_FILE_NAME"))
+    end
+    return doc
+end
+
+function _check_status_arrays(f::HDF5.File, dir::AbstractString, doc::OutputsDocument)
     paths = String[]
     for model in doc.models
         for dataset in model.datasets
@@ -54,15 +62,13 @@ function _check_status_arrays(dir::AbstractString, doc::OutputsDocument)
             push!(paths, _table_status_path(model.name, table.name))
         end
     end
-    HDF5.h5open(joinpath(dir, _H5_FILE_NAME), "r") do f
-        for path in paths
-            if !haskey(f, path)
-                throw(
-                    ArgumentError(
-                        "artifact $dir has no status array $path; outputs files without status arrays are not read",
-                    ),
-                )
-            end
+    for path in paths
+        if !haskey(f, path)
+            throw(
+                ArgumentError(
+                    "artifact $dir has no status array $path; outputs files without status arrays are not read",
+                ),
+            )
         end
     end
     return
@@ -277,20 +283,30 @@ function _check_stored(
     return
 end
 
-function _read_status(f::HDF5.File, where_::String, path::String, expected::Int)
-    codes = read(f[path])::Vector{UInt8}
-    if length(codes) != expected
+# The stored status array, with every code checked.
+function _status_array(f::HDF5.File, where_::String, path::String, expected::Int)
+    h5 = f[path]
+    if eltype(h5) != UInt8
         throw(
             ArgumentError(
-                "$where_: status array has length $(length(codes)), the document expects $expected",
+                "$where_: status array is stored as $(eltype(h5)), expected UInt8",
             ),
         )
     end
-    return _decode_status(where_, codes)
+    if length(h5) != expected
+        throw(
+            ArgumentError(
+                "$where_: status array has length $(length(h5)), the document expects $expected",
+            ),
+        )
+    end
+    codes = read(h5)::Vector{UInt8}
+    _decode_status(where_, codes)
+    return _StatusArray(h5, codes)
 end
 
-function _read_status(f::HDF5.File, model::OutputsModel, dataset::OutputDataset)
-    return _read_status(
+function _status_array(f::HDF5.File, model::OutputsModel, dataset::OutputDataset)
+    return _status_array(
         f,
         "model $(model.name): dataset $(dataset.name)",
         _dataset_status_path(model.name, dataset.name),
@@ -298,14 +314,20 @@ function _read_status(f::HDF5.File, model::OutputsModel, dataset::OutputDataset)
     )
 end
 
-function _read_status(f::HDF5.File, model_name::AbstractString, table::OutputTable)
-    return _read_status(
+function _status_array(f::HDF5.File, model_name::AbstractString, table::OutputTable)
+    return _status_array(
         f,
         "model $model_name: table $(table.name)",
         _table_status_path(model_name, table.name),
         table.length,
     )
 end
+
+_read_status(f::HDF5.File, model::OutputsModel, dataset::OutputDataset) =
+    PartStatus.Value.(_status_array(f, model, dataset).codes)
+
+_read_status(f::HDF5.File, model_name::AbstractString, table::OutputTable) =
+    PartStatus.Value.(_status_array(f, model_name, table).codes)
 
 # `unit` names the positions in the error and `advice` ends it.
 function _check_written(
