@@ -1,6 +1,6 @@
 # Tests the status axis of datasets, the default filters, and the execution order rule.
 
-const _T0 = Dates.DateTime(2024, 1, 1)
+const _STATUS_T0 = Dates.DateTime(2024, 1, 1)
 _pipe_axis() = IS.ComponentAxis([IS.ComponentAxisColumn("Pipe")], 2)
 
 function _flow_descriptor(name, axes; kwargs...)
@@ -12,9 +12,9 @@ function _flow_descriptor(name, axes; kwargs...)
 end
 
 @testset "outputs status axis: the descriptor fills status_axis and writes no filters" begin
-    execution = IS.ExecutionAxis(_T0, Dates.Hour(24), 2)
+    execution = IS.ExecutionAxis(_STATUS_T0, Dates.Hour(24), 2)
     horizon = IS.HorizonAxis(Dates.Hour(1), 24)
-    time = IS.TimeAxis(_T0, Dates.Hour(1), 3)
+    time = IS.TimeAxis(_STATUS_T0, Dates.Hour(1), 3)
     d = _flow_descriptor("FlowVariable__Pipe", [execution, _pipe_axis(), horizon])
     @test IS.has_status_axis(d)
     @test IS.get_status_axis(d) == "execution"
@@ -30,7 +30,7 @@ end
 @testset "outputs status axis: a dataset without filters is written and read back" begin
     dir = mktempdir()
     uuid = "11111111-2222-3333-4444-555555555555"
-    time = IS.TimeAxis(_T0, Dates.Hour(1), 3)
+    time = IS.TimeAxis(_STATUS_T0, Dates.Hour(1), 3)
     plain = _flow_descriptor("FlowVariable__Pipe", [time, _pipe_axis()])
     packed = _flow_descriptor("PackedFlowVariable__Pipe", [time, _pipe_axis()];
         qualifiers = Dict("variant" => "packed"), filters = ["shuffle", "deflate:3"])
@@ -112,7 +112,7 @@ end
     wire = IS.to_openapi(_flow_descriptor("FlowVariable__Pipe", [_pipe_axis()]), "m")
     @test isnothing(wire.layout.status_axis)
     @test !IS.has_status_axis(IS.from_openapi(wire, "m"))
-    time = IS.TimeAxis(_T0, Dates.Hour(1), 3)
+    time = IS.TimeAxis(_STATUS_T0, Dates.Hour(1), 3)
     wire = IS.to_openapi(_flow_descriptor("FlowVariable__Pipe", [time, _pipe_axis()]), "m")
     @test wire.layout.status_axis == "time"
     @test IS.get_status_axis(IS.from_openapi(wire, "m")) == "time"
