@@ -3,12 +3,14 @@
 const _COPY_T0 = Dates.DateTime(2024, 1, 1)
 
 # A source artifact of `n` rows starting `offset` rows after _COPY_T0, rows 1:2 and 4:n
-# written with 100 + row, row 3 skipped, and every stats row written.
+# written with 100 + row, row 3 skipped, and every stats row written. `change!` edits the
+# source model before the artifact opens.
 function _copy_source(;
     offset = 4,
     n = 6,
     labels = ["p1" "p2" "p3"],
     resolution = Dates.Minute(5),
+    change! = identity,
 )
     dir = mktempdir()
     doc = _emulator_doc(;
@@ -16,6 +18,7 @@ function _copy_source(;
         n = n,
         resolution = resolution,
     )
+    change!(outputs_model(doc, "Emulate"))
     w = IS.open_outputs_writer(dir, doc; axis_data = _emulator_axis_data(labels))
     IS.write_rows!(w, "Emulate", "FlowVariable__Pipe", _row_values(101:102), 1:2)
     IS.mark_skipped!(w, "Emulate", 3:3)
@@ -126,6 +129,38 @@ end
     IS.abort!(w)
 end
 
+@testset "outputs copy: units must agree" begin
+    w = _open_emulator(mktempdir())
+    dataset_units = _copy_source(;
+        change! = m -> m.datasets[1] = _with(m.datasets[1]; units = "ft3/s"),
+    )
+    @test_throws "model Emulate: dataset FlowVariable__Pipe differs between the source and the destination" IS.copy_outputs_range!(
+        w,
+        dataset_units,
+        "Emulate",
+        1:6,
+        5,
+    )
+    column_units = _copy_source(;
+        change! = m ->
+            m.tables[1] = _with(
+                m.tables[1];
+                columns = [IS.OutputColumn("solve_time", "f64", "Time", IS.NU, "s")],
+            ),
+    )
+    @test_throws "model Emulate: table optimizer_stats differs between the source and the destination" IS.copy_outputs_range!(
+        w,
+        column_units,
+        "Emulate",
+        1:6,
+        5;
+        tables = ["optimizer_stats"],
+    )
+    flush(w)
+    @test _stored_status(w, "Emulate", "FlowVariable__Pipe") == fill(_UNWRITTEN, 12)
+    IS.abort!(w)
+end
+
 @testset "outputs copy: nothing is written when a check fails" begin
     source = _copy_source()
     w = _open_emulator(mktempdir())
@@ -179,7 +214,13 @@ end
     stats = only(IS.get_tables(outputs_model(m, "model")))
     set_columns!(doc) =
         outputs_model(doc, "model").tables[1] = _with(
-            stats; columns = [IS.OutputColumn(t, t) for t in ("str", "i64", "bool")])
+            stats;
+            columns = [
+                IS.OutputColumn("str", "str"),
+                IS.OutputColumn("i64", "i64", "Time", IS.NU, "s"),
+                IS.OutputColumn("bool", "bool"),
+            ],
+        )
     src_doc = _single_meta()
     foreach(set_columns!, (m, src_doc))
     src_dir = mktempdir()

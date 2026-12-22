@@ -131,6 +131,17 @@ function _check_in_both(
     return
 end
 
+# Chunks and filters may differ: they change how HDF5 stores the values, not what they mean.
+function _same_meaning(a::OutputDataset, b::OutputDataset)
+    return a.axes == b.axes &&
+           a.dtype == b.dtype &&
+           a.entry_type == b.entry_type &&
+           a.qualifiers == b.qualifiers &&
+           a.quantity_kind == b.quantity_kind &&
+           a.unit_system == b.unit_system &&
+           a.units == b.units
+end
+
 function _check_datasets(src::OutputsModel, dst::OutputsModel, run_axis_name::String)
     src_names = get_name.(src.datasets)
     dst_names = get_name.(dst.datasets)
@@ -138,7 +149,7 @@ function _check_datasets(src::OutputsModel, dst::OutputsModel, run_axis_name::St
         _check_in_both(dst.name, "dataset", name, src_names, dst_names)
         a = _find_dataset(src, name)
         b = _find_dataset(dst, name)
-        if a.axes != b.axes || get_dtype(a) != get_dtype(b)
+        if !_same_meaning(a, b)
             _throw_differs(dst.name, "dataset $name")
         end
     end
@@ -199,8 +210,15 @@ function _check_destination(
     return
 end
 
-_column_dtypes(table::OutputTable) =
-    Dict{String, String}(column.name => get_dtype(column) for column in table.columns)
+_same_column(a::OutputColumn, b::OutputColumn) =
+    a.name == b.name && a.dtype == b.dtype && _same_fields(a.unit_info, b.unit_info)
+
+# Columns are written by name, so their order may differ.
+function _same_columns(a::OutputTable, b::OutputTable)
+    return length(a.columns) == length(b.columns) &&
+           all(splat(_same_column),
+        zip(sort(a.columns; by = get_name), sort(b.columns; by = get_name)))
+end
 
 function _check_table(
     f::HDF5.File,
@@ -217,7 +235,7 @@ function _check_table(
     )
     src_table = _find_table(source.document, model_name, name)
     dst_table = _find_table(w.document, model_name, name)
-    if _column_dtypes(src_table) != _column_dtypes(dst_table)
+    if !_same_columns(src_table, dst_table)
         _throw_differs(model_name, "table $name")
     end
     where_ = "model $model_name: table $name"
@@ -329,13 +347,14 @@ Throw `ArgumentError`, before any write, when:
   - the run axes differ in type or in resolution or interval, a range is empty or outside its
     run axis, or the timestamps of the two ranges differ;
   - another axis, or its stored ids, labels or members, differs;
-  - the two models do not have the same datasets, with equal axes and dtype, or a dataset does
-    not have the run axis as its `status_axis`;
+  - the two models do not have the same datasets, with equal axes, dtype, entry type,
+    qualifiers, quantity kind, unit system and units, or a dataset does not have the run axis
+    as its `status_axis`;
   - a source position is `UNWRITTEN`;
   - a destination execution is not `UNWRITTEN`, or a destination row is not after the rows
     already written or skipped;
-  - a named table is not in both models with the same columns, does not cover both ranges, or
-    has a source row that is not `WRITTEN`.
+  - a named table is not in both models with the same columns (names, dtypes and units), does
+    not cover both ranges, or has a source row that is not `WRITTEN`.
 """
 function copy_outputs_range!(
     w::OutputsWriter,
