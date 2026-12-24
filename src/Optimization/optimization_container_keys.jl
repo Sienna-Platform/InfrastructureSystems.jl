@@ -1,3 +1,7 @@
+"""
+Abstract supertype for keys indexing containers in an optimization model by an
+[`OptimizationKeyType`](@ref) `T` and component type `U`.
+"""
 abstract type OptimizationContainerKey{
     T <: OptimizationKeyType,
     U <: InfrastructureSystemsType,
