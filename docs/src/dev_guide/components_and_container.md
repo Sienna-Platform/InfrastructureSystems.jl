@@ -123,10 +123,10 @@ name, so that callers reach the system's own methods through dispatch and never 
 `sys.data`:
 
 ```julia
-import InfrastructureSystems: get_forecast_interval
+import InfrastructureSystems: get_forecast_summary_table
 
-get_forecast_interval(sys::MySystem; kwargs...) =
-    InfrastructureSystems.get_forecast_interval(sys.data; kwargs...)
+get_forecast_summary_table(sys::MySystem) =
+    InfrastructureSystems.get_forecast_summary_table(sys.data)
 ```
 
 Components:
@@ -136,14 +136,11 @@ Components:
 
 Time series:
 
-  - `get_forecast_initial_timestamp(sys; kwargs...)`, `get_forecast_interval(sys; kwargs...)`
-  - `get_forecast_summary_table(sys)`
-  - `get_time_series_counts(sys)`, `get_time_series_counts_by_type(sys)`
-  - `stores_time_series_in_memory(sys)`
-  - `check_time_series_consistency(sys, T; resolution)`
-  - `build_forecast_reader(sys, T; resolution, name, features, interval, lazy)` and
-    `build_static_time_series_reader(sys; resolution, name, features, lazy)`
-  - `transform_single_time_series!(sys, DeterministicSingleTimeSeries, horizon, interval; resolution, delete_existing)`
+  - `get_forecast_summary_table(sys)`, `get_static_time_series_summary_table(sys)`
+  - `derive_forecast_parameters(sys; horizon, interval, resolution)`
+  - `build_forecast_reader(sys, T; resolution, name, features, interval, lazy, native_only)`
+    and `build_static_time_series_reader(sys; resolution, name, features, lazy)`
+  - `build_joined_forecast_reader(sys; parameters, name, interval)`
 
-A system type that adds behavior to one of these, such as a check before a transform, puts
-it in its method, and every caller uses it with no change.
+A system type that adds behavior to one of these puts it in its method, and every caller
+uses it with no change.

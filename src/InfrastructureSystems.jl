@@ -236,6 +236,7 @@ include("iterators.jl")
 include("component.jl")
 include("serialization.jl")
 include("system_data.jl")
+include("single_time_series_window_reader.jl")
 # After system_data.jl: the bulk catalog reads take a `SystemData`.
 include("openapi_associations.jl")
 include("subsystems.jl")

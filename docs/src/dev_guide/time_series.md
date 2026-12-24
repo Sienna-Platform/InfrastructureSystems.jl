@@ -157,6 +157,22 @@ key = time_series_transaction(sys) do txn
 end
 ```
 
+## Forecast window readers
+
+A forecast window reader gives one window for each owner at a timestamp. All of these readers
+are subtypes of [`InfrastructureSystems.AbstractForecastReader`](@ref):
+
+  - [`InfrastructureSystems.ForecastReader`](@ref) reads stored forecasts.
+  - [`InfrastructureSystems.SingleTimeSeriesWindowReader`](@ref) makes windows from
+    `SingleTimeSeries`. Build it with
+    [`InfrastructureSystems.build_single_time_series_window_reader`](@ref).
+  - [`InfrastructureSystems.JoinedForecastReader`](@ref) joins the two for one series name.
+    Build it with [`InfrastructureSystems.build_joined_forecast_reader`](@ref).
+
+[`InfrastructureSystems.derive_forecast_parameters`](@ref) returns the window grid for a
+system that has only `SingleTimeSeries`.
+[`InfrastructureSystems.get_window_row_offset`](@ref) tells if one series covers the grid.
+
 ## Debugging
 
 Inspect a persisted (closed) store with standard HDF5 and SQLite tools. For example,

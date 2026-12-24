@@ -486,7 +486,7 @@ See also [`get_time_series_values`](@ref get_time_series_values(
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
-)), [`ForecastCache`](@ref),
+)),
 [`get_time_series_array` by name from storage](@ref get_time_series_array(
     ::Type{T},
     owner::TimeSeriesOwners,
@@ -530,7 +530,6 @@ Return a `TimeSeries.TimeArray` from a cached `StaticTimeSeries` instance.
 
 See also: [`get_time_series_values`](@ref get_time_series_values(owner::TimeSeriesOwners, time_series::StaticTimeSeries; start_time::Union{Nothing, Dates.DateTime} = nothing, len::Union{Nothing, Int} = nothing)),
 [`get_time_series_timestamps`](@ref get_time_series_timestamps(owner::TimeSeriesOwners, time_series::StaticTimeSeries; start_time::Union{Nothing, Dates.DateTime} = nothing, len::Union{Nothing, Int} = nothing,)),
-[`StaticTimeSeriesCache`](@ref),
 [`get_time_series_array` by name from storage](@ref get_time_series_array(
     ::Type{T},
     owner::TimeSeriesOwners,
@@ -686,7 +685,7 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
-)), [`ForecastCache`](@ref),
+)),
 [`get_time_series_timestamps` by name from storage](@ref get_time_series_timestamps(
     ::Type{T},
     owner::TimeSeriesOwners,
@@ -731,7 +730,6 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
 )), [`get_time_series_values`](@ref get_time_series_values(owner::TimeSeriesOwners, time_series::StaticTimeSeries; start_time::Union{Nothing, Dates.DateTime} = nothing, len::Union{Nothing, Int} = nothing)),
-[`StaticTimeSeriesCache`](@ref),
 [`get_time_series_timestamps` by name from storage](@ref get_time_series_timestamps(
     ::Type{T},
     owner::TimeSeriesOwners,
@@ -889,7 +887,7 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
-)), [`ForecastCache`](@ref),
+)),
 [`get_time_series_values` by name from storage](@ref get_time_series_values(
     ::Type{T},
     owner::TimeSeriesOwners,
@@ -939,7 +937,6 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
 )), [`get_time_series_timestamps`](@ref get_time_series_timestamps(owner::TimeSeriesOwners, time_series::StaticTimeSeries; start_time::Union{Nothing, Dates.DateTime} = nothing, len::Union{Nothing, Int} = nothing,)),
-[`StaticTimeSeriesCache`](@ref),
 [`get_time_series_values` by name from storage](@ref get_time_series_values(
     ::Type{T},
     owner::TimeSeriesOwners,

@@ -1376,6 +1376,9 @@ column-major layout, time first. By default each is a reordered copy (an `Array`
 With `lazy = true`, a window that needs no element decoding is instead a
 `PermutedDimsArray` over the stored values: it indexes the same, skips the copy on
 every read, and keeps each time step's values together in memory.
+
+With `native_only = true`, the reader has entries only for stored `Deterministic`
+forecasts. It has no entry for a `DeterministicSingleTimeSeries`.
 """
 function build_forecast_reader(
     data::SystemData,
@@ -1385,6 +1388,7 @@ function build_forecast_reader(
     features::Union{Nothing, Dict} = nothing,
     interval::Union{Nothing, Dates.Period} = nothing,
     lazy::Bool = false,
+    native_only::Bool = false,
 ) where {T <: Forecast}
     store = get_data_store(data)
     id_to_owner = _make_id_to_owner(data)
@@ -1397,6 +1401,7 @@ function build_forecast_reader(
         features = features,
         interval = interval,
         lazy = lazy,
+        native_only = native_only,
     )
 end
 
