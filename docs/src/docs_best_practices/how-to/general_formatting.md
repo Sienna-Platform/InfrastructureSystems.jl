@@ -41,7 +41,7 @@ signature with types into the hyperlink reference.
     Or
     
     ```
-    [`get_time_series_values` from a `ForecastCache`](@ref get_time_series_values(
+    [`get_time_series_values` from a `Forecast`](@ref get_time_series_values(
     owner::TimeSeriesOwners,
     forecast::Forecast,
     start_time::Dates.DateTime;

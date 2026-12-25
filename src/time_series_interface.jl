@@ -371,13 +371,13 @@ features::Union{Nothing, Dict} = nothing,) where {T <: TimeSeriesData}),
     len::Union{Nothing, Int} = nothing,
     features::Union{Nothing, Dict} = nothing,
 ) where {T <: TimeSeriesData}),
-[`get_time_series_array` from a `StaticTimeSeriesCache`](@ref get_time_series_array(
+[`get_time_series_array` from a `StaticTimeSeries`](@ref get_time_series_array(
     owner::TimeSeriesOwners,
     time_series::StaticTimeSeries;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
 )),
-[`get_time_series_array` from a `ForecastCache`](@ref get_time_series_array(
+[`get_time_series_array` from a `Forecast`](@ref get_time_series_array(
     owner::TimeSeriesOwners,
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -495,7 +495,7 @@ See also [`get_time_series_values`](@ref get_time_series_values(
     len::Union{Nothing, Int} = nothing,
     features::Union{Nothing, Dict} = nothing,
 ) where {T <: TimeSeriesData}),
-[`get_time_series_array` from a `StaticTimeSeriesCache`](@ref get_time_series_array(
+[`get_time_series_array` from a `StaticTimeSeries`](@ref get_time_series_array(
     owner::TimeSeriesOwners,
     time_series::StaticTimeSeries;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -538,7 +538,7 @@ See also: [`get_time_series_values`](@ref get_time_series_values(owner::TimeSeri
     len::Union{Nothing, Int} = nothing,
     features::Union{Nothing, Dict} = nothing,
 ) where {T <: TimeSeriesData}),
-[`get_time_series_array` from a `ForecastCache`](@ref get_time_series_array(
+[`get_time_series_array` from a `Forecast`](@ref get_time_series_array(
     owner::TimeSeriesOwners,
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -594,13 +594,13 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
 features::Union{Nothing, Dict} = nothing,) where {T <: TimeSeriesData}),
-[`get_time_series_timestamps` from a `StaticTimeSeriesCache`](@ref get_time_series_timestamps(
+[`get_time_series_timestamps` from a `StaticTimeSeries`](@ref get_time_series_timestamps(
     owner::TimeSeriesOwners,
     time_series::StaticTimeSeries;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
 )),
-[`get_time_series_timestamps` from a `ForecastCache`](@ref get_time_series_timestamps(
+[`get_time_series_timestamps` from a `Forecast`](@ref get_time_series_timestamps(
     owner::TimeSeriesOwners,
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -694,7 +694,7 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     len::Union{Nothing, Int} = nothing,
     features::Union{Nothing, Dict} = nothing,
 ) where {T <: TimeSeriesData}),
-[`get_time_series_timestamps` from a `StaticTimeSeriesCache`](@ref get_time_series_timestamps(
+[`get_time_series_timestamps` from a `StaticTimeSeries`](@ref get_time_series_timestamps(
     owner::TimeSeriesOwners,
     time_series::StaticTimeSeries;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -738,7 +738,7 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     len::Union{Nothing, Int} = nothing,
     features::Union{Nothing, Dict} = nothing,
 ) where {T <: TimeSeriesData}),
-[`get_time_series_timestamps` from a `ForecastCache`](@ref get_time_series_timestamps(
+[`get_time_series_timestamps` from a `Forecast`](@ref get_time_series_timestamps(
     owner::TimeSeriesOwners,
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -795,13 +795,13 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     features::Union{Nothing, Dict} = nothing,
 ) where {T <: TimeSeriesData}),
 [`get_time_series`](@ref),
-[`get_time_series_values` from a `StaticTimeSeriesCache`](@ref get_time_series_values(
+[`get_time_series_values` from a `StaticTimeSeries`](@ref get_time_series_values(
     owner::TimeSeriesOwners,
     time_series::StaticTimeSeries;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
     len::Union{Nothing, Int} = nothing,
 )),
-[`get_time_series_values` from a `ForecastCache`](@ref get_time_series_values(
+[`get_time_series_values` from a `Forecast`](@ref get_time_series_values(
     owner::TimeSeriesOwners,
     forecast::Forecast,
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -896,7 +896,7 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     len::Union{Nothing, Int} = nothing,
             features = features,
 ) where {T <: TimeSeriesData}),
-[`get_time_series_values` from a `StaticTimeSeriesCache`](@ref get_time_series_values(
+[`get_time_series_values` from a `StaticTimeSeries`](@ref get_time_series_values(
     owner::TimeSeriesOwners,
     time_series::StaticTimeSeries;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -945,7 +945,7 @@ See also: [`get_time_series_array`](@ref get_time_series_array(
     len::Union{Nothing, Int} = nothing,
     features::Union{Nothing, Dict} = nothing,
 ) where {T <: TimeSeriesData}),
-[`get_time_series_values` from a `ForecastCache`](@ref get_time_series_values(
+[`get_time_series_values` from a `Forecast`](@ref get_time_series_values(
     owner::TimeSeriesOwners,
     forecast::Forecast;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
