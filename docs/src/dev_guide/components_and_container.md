@@ -140,7 +140,7 @@ Time series:
   - `derive_forecast_parameters(sys; horizon, interval, resolution)`
   - `build_forecast_reader(sys, T; resolution, name, features, interval, lazy, native_only)`
     and `build_static_time_series_reader(sys; resolution, name, features, lazy)`
-  - `build_joined_forecast_reader(sys; parameters, name, interval)`
+  - `build_forecast_window_reader(sys; parameters, name, interval)`
 
 A system type that adds behavior to one of these puts it in its method, and every caller
 uses it with no change.

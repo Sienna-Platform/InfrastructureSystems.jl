@@ -1538,7 +1538,7 @@ end
 """
 A reader that gives one forecast window for each owner at a timestamp. The subtypes are
 [`ForecastReader`](@ref), [`SingleTimeSeriesWindowReader`](@ref) and
-[`JoinedForecastReader`](@ref). A returned window is valid until the next read.
+[`ForecastWindowReader`](@ref). A returned window is valid until the next read.
 """
 abstract type AbstractForecastReader end
 
@@ -1673,7 +1673,7 @@ $(TYPEDSIGNATURES)
 The index of `owner`'s entry in [`get_forecast_reader_entries`](@ref), for
 [`get_forecast_window`](@ref). Throws an `ArgumentError` if the reader holds no forecast
 of `owner`, or more than one (for example, forecasts that differ only in features).
-A [`SingleTimeSeriesWindowReader`](@ref) or a [`JoinedForecastReader`](@ref) throws
+A [`SingleTimeSeriesWindowReader`](@ref) or a [`ForecastWindowReader`](@ref) throws
 `ConflictingInputsError` for an owner that it cannot read.
 """
 get_forecast_entry_index(reader::AbstractForecastReader, owner::TimeSeriesOwners) =
@@ -2023,13 +2023,14 @@ function _owner_entry_index(
     owner::TimeSeriesOwners,
 )
     i = get(_owner_entries(reader), get_id(owner), nothing)
-    isnothing(i) && throw(
+    i == _AMBIGUOUS_OWNER_ENTRY &&
+        throw(ArgumentError(_ambiguous_owner_message(reader, owner)))
+    # Ids are not unique across systems, so the entry must hold this very owner.
+    (isnothing(i) || reader.entries[i].owner !== owner) && throw(
         ArgumentError(
             "$(nameof(typeof(reader))) has no time series of $(summary(owner))",
         ),
     )
-    i == _AMBIGUOUS_OWNER_ENTRY &&
-        throw(ArgumentError(_ambiguous_owner_message(reader, owner)))
     return i
 end
 

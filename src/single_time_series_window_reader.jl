@@ -375,9 +375,9 @@ One reader for the series `name` of a model that reads both types. It reads the 
 `Deterministic` forecast of an owner that has one. It makes windows from the
 `SingleTimeSeries` of the other owners. It has the accessors of [`ForecastReader`](@ref).
 The forecast groups come before the static groups. Build it with
-[`build_joined_forecast_reader`](@ref).
+[`build_forecast_window_reader`](@ref).
 """
-mutable struct JoinedForecastReader <: AbstractForecastReader
+mutable struct ForecastWindowReader <: AbstractForecastReader
     parameters::ForecastParameters
     parts::Vector{AbstractForecastReader}
     entries::Vector{Union{ForecastReaderEntry, StaticTimeSeriesReaderEntry}}
@@ -391,11 +391,12 @@ end
 
 """
 $(TYPEDSIGNATURES)
-Build a [`JoinedForecastReader`](@ref) for the series `name` of the components. `interval`
+Build a [`ForecastWindowReader`](@ref) for the series `name` of the components. `interval`
 selects the stored forecasts, as in `build_forecast_reader`. The reader ignores
 `DeterministicSingleTimeSeries` rows.
 
-If no stored forecast has the `interval`, the build does not throw for it.
+If no stored forecast has the `interval`, the build does not throw for it. The build does
+not select the forecast of an owner that also has a `SingleTimeSeries`.
 
 Throws `ConflictingInputsError` if a selected stored forecast is not on the grid of
 `parameters`. The first timestamp and the interval must be equal. The horizon of the forecast
@@ -409,7 +410,7 @@ not check the window count: a read after the last stored window throws.
   - An owner with data of this name at other resolutions only.
   - An owner whose forecasts of this name at the resolution all have another interval.
 """
-function build_joined_forecast_reader(
+function build_forecast_window_reader(
     data::SystemData;
     parameters::ForecastParameters,
     name::AbstractString,
@@ -420,10 +421,18 @@ function build_joined_forecast_reader(
         return nameof(r.time_series_type) == :Deterministic &&
                r.resolution == parameters.resolution
     end
+    static = _window_reader_from_rows(data, rows, parameters, name)
+    static_owners = union(
+        (get_id(e.owner) for e in static.entries),
+        keys(static.unreadable),
+    )
     selected = filter(r -> _has_interval(r, interval), forecasts)
+    # An owner with both types cannot be read, so it must not define or block the forecasts.
+    readable = filter(r -> !(Int(r.owner_id) in static_owners), selected)
+    _check_stored_grid(data, readable, parameters, name)
     parts = AbstractForecastReader[]
-    if !isempty(selected)
-        stored_interval = _check_stored_grid(data, selected, parameters, name)
+    # A grid with one window accepts forecasts of different intervals: one reader for each.
+    for stored_interval in unique(r.interval for r in readable)
         push!(
             parts,
             build_forecast_reader(
@@ -438,11 +447,6 @@ function build_joined_forecast_reader(
             ),
         )
     end
-    static = _window_reader_from_rows(data, rows, parameters, name)
-    static_owners = union(
-        (get_id(e.owner) for e in static.entries),
-        keys(static.unreadable),
-    )
     # An error only for an owner that the caller looks up: a model can ignore this owner.
     _record_other_intervals!(static.unreadable, forecasts, selected, name, interval)
     for r in forecasts
@@ -461,7 +465,7 @@ function build_joined_forecast_reader(
     for part in parts
         append!(entries, get_forecast_reader_entries(part))
     end
-    return JoinedForecastReader(
+    return ForecastWindowReader(
         parameters,
         parts,
         entries,
@@ -496,8 +500,7 @@ function _record_other_intervals!(unreadable, forecasts, selected, name, interva
     return
 end
 
-# The rows have the resolution of `parameters` and the interval of the caller. Returns their
-# stored interval.
+# The rows have the resolution of `parameters` and the interval of the caller.
 function _check_stored_grid(data, selected, parameters::ForecastParameters, name)
     for r in selected
         # The interval of a single window has no meaning.
@@ -519,7 +522,7 @@ function _check_stored_grid(data, selected, parameters::ForecastParameters, name
             )
         end
     end
-    return first(selected).interval
+    return
 end
 
 # An owner with data at other resolutions only has no entry. Record the reason.
@@ -538,10 +541,10 @@ function _record_other_resolutions!(unreadable, rows, name, resolution)
     return
 end
 
-get_num_forecast_groups(reader::JoinedForecastReader) =
+get_num_forecast_groups(reader::ForecastWindowReader) =
     sum(get_num_forecast_groups, reader.parts)
 
-function read_forecast_window!(reader::JoinedForecastReader, timestamp::Dates.DateTime)
+function read_forecast_window!(reader::ForecastWindowReader, timestamp::Dates.DateTime)
     get_window_start_row(reader.parameters, timestamp)
     for part in reader.parts
         read_forecast_window!(part, timestamp)
@@ -550,7 +553,7 @@ function read_forecast_window!(reader::JoinedForecastReader, timestamp::Dates.Da
 end
 
 # The part that holds group `group_index`, and the group's index in it.
-function _part_group(reader::JoinedForecastReader, group_index::Integer)
+function _part_group(reader::ForecastWindowReader, group_index::Integer)
     remaining = group_index
     for part in reader.parts
         if remaining <= get_num_forecast_groups(part)
@@ -561,13 +564,13 @@ function _part_group(reader::JoinedForecastReader, group_index::Integer)
     throw(BoundsError(reader, group_index))
 end
 
-get_forecast_group_windows(reader::JoinedForecastReader, group_index::Integer) =
+get_forecast_group_windows(reader::ForecastWindowReader, group_index::Integer) =
     get_forecast_group_windows(_part_group(reader, group_index)...)
 
-get_forecast_group_entries(reader::JoinedForecastReader, group_index::Integer) =
+get_forecast_group_entries(reader::ForecastWindowReader, group_index::Integer) =
     get_forecast_group_entries(_part_group(reader, group_index)...)
 
-function get_forecast_window(reader::JoinedForecastReader, entry_index::Integer)
+function get_forecast_window(reader::ForecastWindowReader, entry_index::Integer)
     remaining = entry_index
     for part in reader.parts
         if remaining <= length(part)
@@ -578,7 +581,7 @@ function get_forecast_window(reader::JoinedForecastReader, entry_index::Integer)
     throw(BoundsError(reader, entry_index))
 end
 
-const _WindowReader = Union{SingleTimeSeriesWindowReader, JoinedForecastReader}
+const _WindowReader = Union{SingleTimeSeriesWindowReader, ForecastWindowReader}
 
 function get_forecast_reader_timeline(reader::_WindowReader)
     return (;
@@ -604,7 +607,7 @@ function get_forecast_entry_index(
     return _owner_entry_index(reader, owner)
 end
 
-_ambiguous_owner_message(reader::JoinedForecastReader, owner) =
-    "JoinedForecastReader holds more than one series $(reader.name) of " *
+_ambiguous_owner_message(reader::ForecastWindowReader, owner) =
+    "ForecastWindowReader holds more than one series $(reader.name) of " *
     "$(summary(owner)). The series differ only in features, and this reader cannot " *
     "select by features. Store one of them under another name."

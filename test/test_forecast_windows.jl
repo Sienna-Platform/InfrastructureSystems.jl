@@ -77,7 +77,7 @@ end
     @test derive(Dates.Hour(12), Dates.Hour(24), Dates.Hour(1)).count == 2
 end
 
-@testset "Joined reader: a forecast grid with series that start earlier or end later" begin
+@testset "Forecast window reader: a forecast grid with series that start earlier or end later" begin
     resolution = Dates.Minute(5)
     horizon, interval = 6, 4
     data, components, series = _window_data([
@@ -99,7 +99,7 @@ end
     parameters = IS.get_forecast_parameters(data; resolution = resolution)
     @test parameters.initial_timestamp == _WT0
     @test parameters.count == 5
-    reader = IS.build_joined_forecast_reader(data; parameters = parameters, name = "v")
+    reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
     for k in 0:4
         time = _WT0 + k * interval * resolution
         IS.read_forecast_window!(reader, time)
@@ -123,7 +123,7 @@ end
         reader, components["offgrid"])
 end
 
-@testset "Joined reader: an owner with both types fails only when it is read" begin
+@testset "Forecast window reader: an owner with both types fails only when it is read" begin
     data, components, _ =
         _window_data([("a", Dates.Hour(1), 48, 0), ("b", Dates.Hour(1), 48, 0)])
     IS.add_time_series!(
@@ -135,7 +135,7 @@ end
         data;
         horizon = Dates.Hour(24), interval = Dates.Hour(24), resolution = Dates.Hour(1),
     )
-    reader = IS.build_joined_forecast_reader(data; parameters = parameters, name = "v")
+    reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
     IS.read_forecast_window!(reader, _WT0)
     @test length(
         IS.get_forecast_window(
@@ -255,7 +255,7 @@ end
           series[("a", Dates.Millisecond(Dates.Hour(1)))][1]
 end
 
-@testset "Joined reader: a forecast at another interval stops only its owner" begin
+@testset "Forecast window reader: a forecast at another interval stops only its owner" begin
     for with_selected in (false, true)
         data, components, series = _window_data([("b", Dates.Hour(1), 48, 0)])
         other = IS.TestComponent("other", 2)
@@ -286,7 +286,7 @@ end
             interval = Dates.Hour(24),
             resolution = Dates.Hour(1),
         )
-        reader = IS.build_joined_forecast_reader(
+        reader = IS.build_forecast_window_reader(
             data; parameters = parameters, name = "v", interval = Dates.Hour(24))
         IS.read_forecast_window!(reader, _WT0 + Dates.Hour(24))
         window(owner) = IS.get_forecast_window(
@@ -306,7 +306,7 @@ end
     end
 end
 
-@testset "Joined reader rejects stored forecasts on another grid" begin
+@testset "Forecast window reader rejects stored forecasts on another grid" begin
     data, component, windows = _forecast_data()
     grid = (;
         horizon = Dates.Hour(24),
@@ -315,7 +315,7 @@ end
         count = 3,
         resolution = Dates.Hour(1),
     )
-    build(mismatch, interval = nothing) = IS.build_joined_forecast_reader(
+    build(mismatch, interval = nothing) = IS.build_forecast_window_reader(
         data;
         parameters = IS.ForecastParameters(; merge(grid, mismatch)...),
         name = "v",
@@ -341,7 +341,7 @@ end
     end
 end
 
-@testset "Joined reader accepts the zero interval of a single stored window" begin
+@testset "Forecast window reader accepts the zero interval of a single stored window" begin
     data = IS.SystemData(; time_series_in_memory = true)
     component = IS.TestComponent("a", 1)
     IS.add_component!(data, component)
@@ -359,13 +359,13 @@ end
         resolution = Dates.Hour(1),
     )
     for parameters in (stored, day)
-        reader = IS.build_joined_forecast_reader(data; parameters = parameters, name = "v")
+        reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
         IS.read_forecast_window!(reader, _WT0)
         @test IS.get_forecast_window(reader, 1) == ones(24)
     end
 end
 
-@testset "Joined reader: two series of one name that differ in features" begin
+@testset "Forecast window reader: two series of one name that differ in features" begin
     data, components, _ = _window_data([("a", Dates.Hour(1), 48, 0)])
     IS.add_time_series!(
         data,
@@ -377,7 +377,7 @@ end
         data;
         horizon = Dates.Hour(24), interval = Dates.Hour(24), resolution = Dates.Hour(1),
     )
-    reader = IS.build_joined_forecast_reader(data; parameters = parameters, name = "v")
+    reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
     @test_throws ArgumentError IS.get_forecast_entry_index(reader, components["a"])
     @test_throws ["series v", "TestComponent"] IS.get_forecast_entry_index(
         reader, components["a"])
@@ -434,7 +434,7 @@ end
         resolution = Dates.Hour(1),
     )
     for build in
-        (IS.build_single_time_series_window_reader, IS.build_joined_forecast_reader)
+        (IS.build_single_time_series_window_reader, IS.build_forecast_window_reader)
         @test_throws IS.ConflictingInputsError build(
             data; parameters = parameters, name = "v")
     end
@@ -449,12 +449,12 @@ end
         count = 1,
         resolution = Dates.Hour(1),
     )
-    reader = IS.build_joined_forecast_reader(data; parameters = parameters, name = "v")
+    reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
     @test_throws summary(components["short_one"]) IS.get_forecast_entry_index(
         reader, components["short_one"])
 end
 
-@testset "Joined reader ignores DeterministicSingleTimeSeries rows" begin
+@testset "Forecast window reader ignores DeterministicSingleTimeSeries rows" begin
     for interval in (Dates.Hour(6), Dates.Hour(12))
         data, component, windows = _forecast_data()
         static = IS.TestComponent("static", 2)
@@ -476,7 +476,7 @@ end
         IS.transform_single_time_series!(
             data, IS.DeterministicSingleTimeSeries, Dates.Hour(24), interval)
         parameters = IS.get_forecast_parameters(data; interval = Dates.Hour(6))
-        reader = IS.build_joined_forecast_reader(data; parameters = parameters, name = "v")
+        reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
         IS.read_forecast_window!(reader, _WT0 + Dates.Hour(6))
         @test length(reader) == 3
         window(owner) = IS.get_forecast_window(
@@ -484,5 +484,80 @@ end
         @test window(component) == windows[_WT0 + Dates.Hour(6)]
         @test window(later) == 2 .* windows[_WT0 + Dates.Hour(6)]
         @test window(static) == series[7:30]
+    end
+end
+
+@testset "An owner with both types does not define or block the forecast part" begin
+    data, components, series =
+        _window_data([("a", Dates.Hour(1), 48, 0), ("b", Dates.Hour(1), 48, 0)])
+    IS.add_time_series!(
+        data,
+        components["a"],
+        IS.Deterministic("v", Dict(_WT0 => ones(24)), Dates.Hour(1), Dates.Hour(24)),
+    )
+    parameters = IS.derive_forecast_parameters(
+        data;
+        horizon = Dates.Hour(24), interval = Dates.Hour(24), resolution = Dates.Hour(1),
+    )
+    reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
+    IS.read_forecast_window!(reader, _WT0 + Dates.Hour(24))
+    @test IS.get_forecast_window(
+        reader, IS.get_forecast_entry_index(reader, components["b"])) ==
+          series[("b", Dates.Millisecond(Dates.Hour(1)))][25:48]
+    @test_throws ["mutually exclusive"] IS.get_forecast_entry_index(
+        reader, components["a"])
+end
+
+@testset "Forecast window reader with one window reads stored forecasts of two intervals" begin
+    data = IS.SystemData(; time_series_in_memory = true)
+    components = [IS.TestComponent("c$i", i) for i in 1:2]
+    intervals = (Dates.Hour(0), Dates.Hour(6))
+    for (i, (component, interval)) in enumerate(zip(components, intervals))
+        IS.add_component!(data, component)
+        IS.add_time_series!(
+            data,
+            component,
+            IS.Deterministic("v", Dict(_WT0 => fill(1.0 * i, 24)), Dates.Hour(1), interval),
+        )
+    end
+    parameters = IS.ForecastParameters(;
+        horizon = Dates.Hour(24),
+        initial_timestamp = _WT0,
+        interval = Dates.Hour(0),
+        count = 1,
+        resolution = Dates.Hour(1),
+    )
+    reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
+    IS.read_forecast_window!(reader, _WT0)
+    @test length(reader) == 2
+    for (i, component) in enumerate(components)
+        @test IS.get_forecast_window(
+            reader, IS.get_forecast_entry_index(reader, component)) == fill(1.0 * i, 24)
+    end
+end
+
+@testset "A lookup of an owner of another system with the same id fails" begin
+    data, components, _ = _window_data([("a", Dates.Hour(1), 48, 0)])
+    forecast_data, forecast_owner, _ = _forecast_data()
+    _, others, _ = _window_data([("x", Dates.Hour(1), 48, 0)])
+    other = others["x"]
+    @test IS.get_id(other) == IS.get_id(components["a"]) == IS.get_id(forecast_owner)
+    static = IS.build_static_time_series_reader(data; resolution = Dates.Hour(1))
+    @test_throws ["has no time series of"] IS.get_static_time_series_entry_index(
+        static, other)
+    for (source, grid) in (
+        (
+            data,
+            IS.derive_forecast_parameters(
+                data;
+                horizon = Dates.Hour(24),
+                interval = Dates.Hour(24),
+                resolution = Dates.Hour(1),
+            ),
+        ),
+        (forecast_data, IS.get_forecast_parameters(forecast_data)),
+    )
+        reader = IS.build_forecast_window_reader(source; parameters = grid, name = "v")
+        @test_throws ["has no time series of"] IS.get_forecast_entry_index(reader, other)
     end
 end
