@@ -383,6 +383,10 @@ end
         reader, components["a"])
     @test_throws !contains("`features`") IS.get_forecast_entry_index(
         reader, components["a"])
+    static_reader = IS.build_single_time_series_window_reader(
+        data; parameters = parameters, name = "v")
+    @test_throws ["series v", !contains("`features`")] IS.get_forecast_entry_index(
+        static_reader, components["a"])
 end
 
 @testset "A rolled window has the right values for several element types" begin
@@ -560,4 +564,38 @@ end
         reader = IS.build_forecast_window_reader(source; parameters = grid, name = "v")
         @test_throws ["has no time series of"] IS.get_forecast_entry_index(reader, other)
     end
+end
+
+@testset "Forecast window reader: check an owner without a lookup" begin
+    data, components, _ = _window_data([("a", Dates.Hour(1), 48, 0)])
+    other = IS.TestComponent("b", 2)
+    IS.add_component!(data, other)
+    parameters = IS.derive_forecast_parameters(
+        data;
+        horizon = Dates.Hour(24),
+        interval = Dates.Hour(24),
+        resolution = Dates.Hour(1),
+    )
+    short = IS.TestComponent("short", 3)
+    IS.add_component!(data, short)
+    IS.add_time_series!(
+        data,
+        short,
+        IS.SingleTimeSeries("v", _WT0, Dates.Hour(1), ones(12)),
+    )
+    reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
+    @test isnothing(IS.check_forecast_owner(reader, components["a"]))
+    @test isnothing(IS.check_forecast_owner(reader, other))
+    @test_throws IS.ConflictingInputsError IS.check_forecast_owner(reader, short)
+    absent =
+        IS.build_forecast_window_reader(data; parameters = parameters, name = "absent")
+    @test isnothing(IS.check_forecast_owner(absent, components["a"]))
+    IS.add_time_series!(
+        data,
+        components["a"],
+        IS.SingleTimeSeries("v", _WT0, Dates.Hour(1), ones(48));
+        features = Dict("model_year" => "2030"),
+    )
+    twice = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
+    @test_throws ArgumentError IS.check_forecast_owner(twice, components["a"])
 end

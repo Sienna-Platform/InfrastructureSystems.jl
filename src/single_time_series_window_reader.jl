@@ -107,6 +107,8 @@ mutable struct SingleTimeSeriesWindowReader <: AbstractForecastReader
     groups::Vector{_WindowGroup}
     "First row of the window in the buffers, on the window grid. It is 0 if there is none."
     first_row::Int
+    "The name of the series."
+    name::String
     "Each owner's entry index, by owner id. The first lookup builds it."
     owner_entries::Dict{Int, Int}
     "Owners that the reader cannot read, with the reason. A lookup of one is an error."
@@ -249,6 +251,7 @@ function _window_reader_from_rows(
         static_readers,
         groups,
         0,
+        name,
         Dict{Int, Int}(),
         unreadable,
     )
@@ -600,14 +603,33 @@ function get_forecast_entry_index(
     reader::_WindowReader,
     owner::TimeSeriesOwners,
 )
+    _check_readable(reader, owner)
+    return _owner_entry_index(reader, owner)
+end
+
+function _check_readable(reader::_WindowReader, owner::TimeSeriesOwners)
     if haskey(reader.unreadable, get_id(owner))
         reason = reader.unreadable[get_id(owner)]
         throw(ConflictingInputsError("$(summary(owner)): $reason"))
     end
-    return _owner_entry_index(reader, owner)
+    return
 end
 
-_ambiguous_owner_message(reader::ForecastWindowReader, owner) =
-    "ForecastWindowReader holds more than one series $(reader.name) of " *
+"""
+$(TYPEDSIGNATURES)
+Throw the error that [`get_forecast_entry_index`](@ref) throws for an owner that the reader
+cannot read. An owner that has no series in the reader is accepted. This function does not
+query the store.
+"""
+function check_forecast_owner(reader::_WindowReader, owner::TimeSeriesOwners)
+    _check_readable(reader, owner)
+    if get(_owner_entries(reader), get_id(owner), nothing) == _AMBIGUOUS_OWNER_ENTRY
+        throw(ArgumentError(_ambiguous_owner_message(reader, owner)))
+    end
+    return
+end
+
+_ambiguous_owner_message(reader::_WindowReader, owner) =
+    "$(nameof(typeof(reader))) holds more than one series $(reader.name) of " *
     "$(summary(owner)). The series differ only in features, and this reader cannot " *
     "select by features. Store one of them under another name."

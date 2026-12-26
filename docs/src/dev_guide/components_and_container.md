@@ -133,6 +133,7 @@ Components:
 
   - `get_components(T, sys; subsystem_name = nothing)`: the components of type `T`,
     restricted to the subsystem named `subsystem_name` when it is given.
+  - `get_component(sys, id)`: the component with the integer ID `id`.
 
 Time series:
 
