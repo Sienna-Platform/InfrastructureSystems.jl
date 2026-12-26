@@ -307,6 +307,22 @@ get_time_reference(md::TimeSeriesMetadata) = md.time_reference
 get_application_data(md::TimeSeriesMetadata) = md.application_data
 
 """
+The largest number of segments of one step of a piecewise step series, from the stored row
+width, so no values are read.
+"""
+function get_max_segments(md::TimeSeriesMetadata)::Int
+    if md.element_type != "piecewise_step"
+        throw(
+            ArgumentError(
+                "Series $(md.name): get_max_segments needs piecewise_step values, " *
+                "not $(md.element_type).",
+            ),
+        )
+    end
+    return max(div(last(md.element_shape), 2) - 1, 0)
+end
+
+"""
 Decode the value axes IS stored on this catalog row, or `nothing` when the row has none.
 For readers that hand back raw arrays, such as the forecast reader.
 """

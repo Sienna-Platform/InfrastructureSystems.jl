@@ -7905,3 +7905,32 @@ end
         )
     end
 end
+
+@testset "get_max_segments equals the widest step of each series" begin
+    sys, comps = _create_reader_system(2)
+    t0, res = READER_T0, READER_RES
+    step(n) = IS.PiecewiseStepData(collect(0.0:n), fill(1.0, n))
+    widest(steps) = maximum(s -> length(IS.get_x_coords(s)) - 1, steps)
+    static = [step(2), step(4), step(1)]
+    windows = SortedDict(t0 => [step(1), step(3)], t0 + res => [step(5), step(2)])
+    IS.add_time_series!(sys, comps[1],
+        IS.SingleTimeSeries(;
+            name = "static",
+            data = TimeSeries.TimeArray(collect(range(t0; step = res, length = 3)), static),
+        ))
+    IS.add_time_series!(sys, comps[2],
+        IS.Deterministic(; name = "forecast", resolution = res, data = windows))
+    md(c, name) = only(IS.list_time_series_metadata(c; name = name))
+    @test IS.get_max_segments(md(comps[1], "static")) == widest(static) == 4
+    @test IS.get_max_segments(md(comps[2], "forecast")) ==
+          widest(reduce(vcat, values(windows))) == 5
+    IS.add_time_series!(sys, comps[1],
+        IS.SingleTimeSeries(;
+            name = "scalar",
+            data = TimeSeries.TimeArray(
+                collect(range(t0; step = res, length = 3)),
+                ones(3),
+            ),
+        ))
+    @test_throws ArgumentError IS.get_max_segments(md(comps[1], "scalar"))
+end
