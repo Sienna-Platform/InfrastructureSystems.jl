@@ -592,6 +592,9 @@ end
     @test isnothing(IS.check_forecast_owner(reader, components["a"]))
     @test isnothing(IS.check_forecast_owner(reader, other))
     @test_throws IS.ConflictingInputsError IS.check_forecast_owner(reader, short)
+    @test IS.can_read_forecast_owner(reader, components["a"])
+    @test IS.can_read_forecast_owner(reader, other)
+    @test !IS.can_read_forecast_owner(reader, short)
     absent =
         IS.build_forecast_window_reader(data; parameters = parameters, name = "absent")
     @test isnothing(IS.check_forecast_owner(absent, components["a"]))
@@ -603,6 +606,7 @@ end
     )
     twice = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
     @test_throws ArgumentError IS.check_forecast_owner(twice, components["a"])
+    @test !IS.can_read_forecast_owner(twice, components["a"])
 end
 
 # The number of catalog rows that `f` decodes. Each query decodes each of its rows one time.

@@ -603,11 +603,19 @@ cannot read. An owner that has no series in the reader is accepted. This functio
 query the store.
 """
 function check_forecast_owner(reader::_WindowReader, owner::TimeSeriesOwners)
+    can_read_forecast_owner(reader, owner) && return
     _check_readable(reader, owner)
-    if get(_owner_entries(reader), get_id(owner), nothing) == _AMBIGUOUS_OWNER_ENTRY
-        throw(ArgumentError(_ambiguous_owner_message(reader, owner)))
-    end
-    return
+    throw(ArgumentError(_ambiguous_owner_message(reader, owner)))
+end
+
+"""
+$(TYPEDSIGNATURES)
+Return `false` if [`check_forecast_owner`](@ref) throws for `owner`, else `true`.
+"""
+function can_read_forecast_owner(reader::_WindowReader, owner::TimeSeriesOwners)
+    id = get_id(owner)
+    return !haskey(reader.unreadable, id) &&
+           get(_owner_entries(reader), id, nothing) != _AMBIGUOUS_OWNER_ENTRY
 end
 
 _ambiguous_owner_message(reader::_WindowReader, owner) =
