@@ -492,14 +492,6 @@ end
 _has_interval(row, ::Nothing) = true
 _has_interval(row, interval::Dates.Period) = row.interval == interval
 
-function _rows_by_owner(rows)
-    grouped = Dict{Int, Vector{eltype(rows)}}()
-    for r in rows
-        push!(get!(() -> eltype(rows)[], grouped, Int(r.owner_id)), r)
-    end
-    return grouped
-end
-
 # The rows have the resolution of `parameters` and the interval of the caller.
 function _check_stored_grid(data, selected, parameters::ForecastParameters, name)
     for r in selected
