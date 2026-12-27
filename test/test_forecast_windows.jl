@@ -604,3 +604,50 @@ end
     twice = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
     @test_throws ArgumentError IS.check_forecast_owner(twice, components["a"])
 end
+
+# The number of catalog rows that `f` decodes. Each query decodes each of its rows one time.
+function _decoded_catalog_rows(f)
+    row_type = typeof(IS.InfraStore.JSON.parse("{}"))
+    count = Ref(0)
+    @eval IS.InfraStore function _decode_metadata(r::$row_type)
+        $count[] += 1
+        return invoke(_decode_metadata, Tuple{AbstractDict}, r)
+    end
+    try
+        Base.invokelatest(f)
+    finally
+        Base.delete_method(which(IS.InfraStore._decode_metadata, (row_type,)))
+    end
+    return count[]
+end
+
+@testset "The window reader reads each catalog row one time" begin
+    data = IS.SystemData(; time_series_in_memory = true)
+    components = [IS.TestComponent(n, i) for (i, n) in enumerate(("a", "b", "c"))]
+    foreach(c -> IS.add_component!(data, c), components)
+    attribute = IS.TestSupplemental(; value = 1.0)
+    IS.add_supplemental_attribute!(data, first(components), attribute)
+    forecast = IS.Deterministic(
+        "v",
+        SortedDict(_WT0 + Dates.Day(k) => collect(1.0:24.0) .+ k for k in 0:1),
+        Dates.Hour(1),
+    )
+    # The inner reader also has the forecast of the attribute.
+    for owner in (components[1], components[2], attribute)
+        IS.add_time_series!(data, owner, forecast)
+    end
+    IS.add_time_series!(
+        data,
+        components[3],
+        IS.SingleTimeSeries("v", _WT0, Dates.Hour(1), collect(1.0:48.0)),
+    )
+    parameters = IS.get_forecast_parameters(data; resolution = Dates.Hour(1))
+    readers = []
+    count = _decoded_catalog_rows() do
+        push!(readers, IS.build_forecast_window_reader(data; parameters, name = "v"))
+    end
+    @test count == 4
+    reader = only(readers)
+    owners = [e.owner for e in IS.get_forecast_reader_entries(reader)]
+    @test Set(owners) == Set([components; attribute])
+end

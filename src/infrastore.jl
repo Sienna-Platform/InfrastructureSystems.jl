@@ -1614,11 +1614,12 @@ function infrastore_build_forecast_reader(
     interval::Union{Nothing, Dates.Period} = nothing,
     lazy::Bool = false,
     native_only::Bool = false,
+    read_metadata = _infrastore_reader_metadata,
 ) where {T <: Forecast}
     inner = InfraStore.build_forecast_reader(store.inner, _tss_forecast_type(T);
         resolution = resolution, name = name, features = features, interval = interval)
     tss_entries = InfraStore.forecast_entries(inner)
-    metas = _infrastore_reader_metadata(store, Int64[e.id for e in tss_entries])
+    metas = read_metadata(store, Int64[e.id for e in tss_entries])
     entries = ForecastReaderEntry[]
     # A window's decoded type is fixed by the stored dtype, the window's rank and
     # the element type, so entries agreeing on all three decode to one concrete type.

@@ -158,12 +158,14 @@ function _build_single_time_series_window_reader(
     return _window_reader_from_rows(data, rows, parameters, name)
 end
 
-# The rows of the components for `name`, of all types and resolutions.
-_component_rows(data::SystemData, name) = InfraStore.list_metadata(
-    get_data_store(data).inner;
-    owner_category = InfraStore.Component,
-    name = name,
-)
+# The rows for `name`, of all owner categories, types and resolutions.
+_named_rows(data::SystemData, name) =
+    InfraStore.list_metadata(get_data_store(data).inner; name = name)
+
+_is_component_row(row) = row.owner_category == InfraStore.Component
+
+_component_rows(data::SystemData, name) =
+    filter!(_is_component_row, _named_rows(data, name))
 
 function _window_reader_from_rows(
     data::SystemData,
@@ -291,9 +293,11 @@ function read_forecast_window!(
     reader::SingleTimeSeriesWindowReader,
     timestamp::Dates.DateTime,
 )
-    first_row = get_window_start_row(reader.parameters, timestamp)
+    first_row = get_window_start_row(reader.parameters, timestamp)::Int
     first_row == reader.first_row && return reader
-    horizon_steps = div(reader.parameters.horizon, reader.parameters.resolution)
+    horizon_steps = div(reader.parameters.horizon, reader.parameters.resolution)::Int
+    # The parameters have abstract `Period` fields. Do not use them in the loop.
+    resolution = Dates.Millisecond(reader.parameters.resolution)
     # Keep the steps that the old and new window share. Read the other steps.
     shift = first_row - reader.first_row
     kept = 0
@@ -303,13 +307,19 @@ function read_forecast_window!(
     # A failed read leaves mixed buffers. Forget the window until all steps are in.
     reader.first_row = 0
     if kept > 0
-        foreach(group -> _shift_window!(group.buffer, shift, kept), reader.groups)
+        for group in reader.groups
+            _shift_window!(group.buffer, shift, kept)
+        end
     end
     for step in (kept + 1):horizon_steps
-        time = timestamp + (step - 1) * reader.parameters.resolution
+        time = timestamp + (step - 1) * resolution
         # One read of a static reader serves all of its groups.
-        foreach(r -> InfraStore.static_read!(r, time), reader.static_readers)
-        foreach(group -> _read_step!(group, step), reader.groups)
+        for static_reader in reader.static_readers
+            InfraStore.static_read!(static_reader, time)
+        end
+        for group in reader.groups
+            _read_step!(group, step)
+        end
     end
     reader.first_row = first_row
     return reader
@@ -417,7 +427,10 @@ function build_forecast_window_reader(
     name::AbstractString,
     interval::Union{Nothing, Dates.Period} = nothing,
 )
-    rows = _component_rows(data, name)
+    named_rows = _named_rows(data, name)
+    # The inner reader also has the forecasts of supplemental attributes.
+    rows_by_id = Dict(r.id => r for r in named_rows)
+    rows = filter!(_is_component_row, named_rows)
     forecasts = filter(rows) do r
         return nameof(r.time_series_type) == :Deterministic &&
                r.resolution == parameters.resolution
@@ -436,8 +449,9 @@ function build_forecast_window_reader(
     for stored_interval in unique(r.interval for r in readable)
         push!(
             parts,
-            build_forecast_reader(
-                data,
+            infrastore_build_forecast_reader(
+                get_data_store(data),
+                _make_id_to_owner(data),
                 Deterministic;
                 resolution = parameters.resolution,
                 name = name,
@@ -445,6 +459,8 @@ function build_forecast_window_reader(
                 interval = stored_interval,
                 lazy = true,
                 native_only = true,
+                # The rows are here: do not read them again.
+                read_metadata = (_, ids) -> [rows_by_id[id] for id in ids],
             ),
         )
     end

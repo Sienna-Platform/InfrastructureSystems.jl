@@ -5,7 +5,12 @@ struct Components <: ComponentContainer
     data::ComponentsByType
     time_series_manager::TimeSeriesManager
     validation_descriptors::Vector
+    "The descriptor of each validated type, and its field descriptors by name."
+    type_descriptors::Dict{DataType, Tuple{Dict, Dict{Symbol, Any}}}
 end
+
+Components(data::ComponentsByType, time_series_manager, validation_descriptors) =
+    Components(data, time_series_manager, validation_descriptors, Dict())
 
 get_member_string(::Components) = "components"
 
@@ -435,6 +440,8 @@ function compare_values(
         name in exclude && continue
         # This gets validated in SystemData.
         name == :time_series_manager && continue
+        # A cache of `validation_descriptors`.
+        name == :type_descriptors && continue
         val_x = getproperty(x, name)
         val_y = getproperty(y, name)
         if !compare_values(
