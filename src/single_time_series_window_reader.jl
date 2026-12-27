@@ -96,7 +96,7 @@ end
 A reader that makes forecast windows from `SingleTimeSeries`. It has the accessors of
 [`ForecastReader`](@ref). It holds one window for each series and reads only the steps that a
 new window adds. Build it with
-[`build_single_time_series_window_reader`](@ref).
+`_build_single_time_series_window_reader`.
 """
 mutable struct SingleTimeSeriesWindowReader <: AbstractForecastReader
     parameters::ForecastParameters
@@ -149,7 +149,7 @@ window has no entry. A lookup of its owner is an error.
 Throws `ConflictingInputsError` if the reader has entries and a nonzero interval is not a
 positive whole multiple of the resolution.
 """
-function build_single_time_series_window_reader(
+function _build_single_time_series_window_reader(
     data::SystemData;
     parameters::ForecastParameters,
     name::AbstractString,
@@ -410,8 +410,6 @@ not check the window count: a read after the last stored window throws.
 
   - An owner with a `Deterministic` and a `SingleTimeSeries` of this name at the resolution.
   - An owner with a `SingleTimeSeries` that does not cover the windows.
-  - An owner with data of this name at other resolutions only.
-  - An owner whose forecasts of this name at the resolution all have another interval.
 """
 function build_forecast_window_reader(
     data::SystemData;
@@ -451,19 +449,15 @@ function build_forecast_window_reader(
         )
     end
     # An error only for an owner that the caller looks up: a model can ignore this owner.
-    _record_other_intervals!(static.unreadable, forecasts, selected, name, interval)
     for r in forecasts
         id = Int(r.owner_id)
         id in static_owners || continue
         static.unreadable[id] =
             "series $name has a Deterministic forecast and a " *
             "SingleTimeSeries at resolution " *
-            "$(Dates.canonicalize(parameters.resolution)). The two are mutually " *
-            "exclusive: store the actual data under another name and set " *
-            "`time_series_names` in the DeviceModel or ServiceModel."
+            "$(Dates.canonicalize(parameters.resolution)). The two are mutually exclusive."
     end
     push!(parts, static)
-    _record_other_resolutions!(static.unreadable, rows, name, parameters.resolution)
     entries = Union{ForecastReaderEntry, StaticTimeSeriesReaderEntry}[]
     for part in parts
         append!(entries, get_forecast_reader_entries(part))
@@ -490,19 +484,6 @@ function _rows_by_owner(rows)
     return grouped
 end
 
-# An owner whose forecasts all have another interval has no entry. Record the reason.
-function _record_other_intervals!(unreadable, forecasts, selected, name, interval)
-    selected_owners = Set(Int(r.owner_id) for r in selected)
-    for (id, owned) in _rows_by_owner(forecasts)
-        id in selected_owners && continue
-        stored = unique(Dates.canonicalize(r.interval) for r in owned)
-        unreadable[id] =
-            "series $name has no Deterministic forecast with interval " *
-            "$(Dates.canonicalize(interval)). Stored intervals: $stored"
-    end
-    return
-end
-
 # The rows have the resolution of `parameters` and the interval of the caller.
 function _check_stored_grid(data, selected, parameters::ForecastParameters, name)
     for r in selected
@@ -524,22 +505,6 @@ function _check_stored_grid(data, selected, parameters::ForecastParameters, name
                 ),
             )
         end
-    end
-    return
-end
-
-# An owner with data at other resolutions only has no entry. Record the reason.
-function _record_other_resolutions!(unreadable, rows, name, resolution)
-    readable = filter(
-        r -> nameof(r.time_series_type) in (:Deterministic, :SingleTimeSeries),
-        rows,
-    )
-    for (id, owned) in _rows_by_owner(readable)
-        any(r -> r.resolution == resolution, owned) && continue
-        available = unique(Dates.canonicalize(r.resolution) for r in owned)
-        unreadable[id] =
-            "series $name has no data at resolution " *
-            "$(Dates.canonicalize(resolution)). Available resolutions: $available"
     end
     return
 end

@@ -165,7 +165,7 @@ are subtypes of [`InfrastructureSystems.AbstractForecastReader`](@ref):
   - [`InfrastructureSystems.ForecastReader`](@ref) reads stored forecasts.
   - [`InfrastructureSystems.SingleTimeSeriesWindowReader`](@ref) makes windows from
     `SingleTimeSeries`. Build it with
-    [`InfrastructureSystems.build_single_time_series_window_reader`](@ref).
+    `InfrastructureSystems._build_single_time_series_window_reader`.
   - [`InfrastructureSystems.ForecastWindowReader`](@ref) joins the two for one series name.
     Build it with [`InfrastructureSystems.build_forecast_window_reader`](@ref).
 

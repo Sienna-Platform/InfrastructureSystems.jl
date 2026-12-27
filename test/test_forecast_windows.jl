@@ -44,7 +44,7 @@ end
             resolution = resolution,
         )
         @test parameters.count == div(len - horizon_steps, interval_steps) + 1
-        reader = IS.build_single_time_series_window_reader(
+        reader = IS._build_single_time_series_window_reader(
             data; parameters = parameters, name = "v")
         @test length(reader) == 2
         for k in 0:(parameters.count - 1)
@@ -112,15 +112,17 @@ end
         @test window(components["longer"]) == series[key("longer")][rows]
     end
     static =
-        IS.build_single_time_series_window_reader(data; parameters = parameters, name = "v")
+        IS._build_single_time_series_window_reader(
+            data;
+            parameters = parameters,
+            name = "v",
+        )
     for r in (reader, static)
         @test_throws IS.ConflictingInputsError IS.get_forecast_entry_index(
             r, components["short"])
     end
-    @test_throws IS.ConflictingInputsError IS.get_forecast_entry_index(
-        reader, components["offgrid"])
-    @test_throws ["Available resolutions"] IS.get_forecast_entry_index(
-        reader, components["offgrid"])
+    # Data at another resolution only: the reader has no entry and records no reason.
+    @test_throws ArgumentError IS.get_forecast_entry_index(reader, components["offgrid"])
 end
 
 @testset "Forecast window reader: an owner with both types fails only when it is read" begin
@@ -152,7 +154,11 @@ end
         horizon = Dates.Hour(24), interval = Dates.Hour(5), resolution = Dates.Hour(1),
     )
     reader =
-        IS.build_single_time_series_window_reader(data; parameters = parameters, name = "v")
+        IS._build_single_time_series_window_reader(
+            data;
+            parameters = parameters,
+            name = "v",
+        )
     IS.read_forecast_window!(reader, _WT0 + Dates.Hour(45))
     # A grid with more windows than the data makes the read fail after some steps.
     reader.parameters = IS.ForecastParameters(;
@@ -192,7 +198,7 @@ _reader_bytes(reader) = Base.summarysize(
             interval = Dates.Hour(24),
             resolution = Dates.Hour(1),
         )
-        reader = IS.build_single_time_series_window_reader(
+        reader = IS._build_single_time_series_window_reader(
             data; parameters = parameters, name = "v")
         IS.read_forecast_window!(reader, _WT0)
         IS.get_forecast_window(reader, 1)
@@ -209,7 +215,7 @@ end
         interval = Dates.Hour(5),
         resolution = Dates.Hour(1),
     )
-    reader = IS.build_single_time_series_window_reader(
+    reader = IS._build_single_time_series_window_reader(
         data; parameters = parameters, name = "v")
     for k in (0, 1, 2, 2, 20, 3, 4, 0, 1)
         IS.read_forecast_window!(reader, _WT0 + k * Dates.Hour(5))
@@ -296,13 +302,8 @@ end
         if with_selected
             @test window(selected) == windows[_WT0 + Dates.Hour(24)]
         end
-        @test_throws IS.ConflictingInputsError IS.get_forecast_entry_index(reader, other)
-        @test_throws [
-            summary(other),
-            "series v has no Deterministic forecast with interval 1 day",
-            "Stored intervals",
-            "1 hour",
-        ] IS.get_forecast_entry_index(reader, other)
+        # A forecast at another interval only: the reader has no entry.
+        @test_throws ArgumentError IS.get_forecast_entry_index(reader, other)
     end
 end
 
@@ -331,7 +332,7 @@ end
     @test_throws summary(component) build((; horizon = Dates.Hour(25)))
     # An interval that no stored forecast has stops only the lookup of the owner.
     other = build((;), Dates.Hour(1))
-    @test_throws IS.ConflictingInputsError IS.get_forecast_entry_index(other, component)
+    @test_throws ArgumentError IS.get_forecast_entry_index(other, component)
     # A shorter grid reads the longer stored forecast.
     for interval in (nothing, Dates.Hour(6))
         reader = build((; horizon = Dates.Hour(12), count = 2), interval)
@@ -383,7 +384,7 @@ end
         reader, components["a"])
     @test_throws !contains("`features`") IS.get_forecast_entry_index(
         reader, components["a"])
-    static_reader = IS.build_single_time_series_window_reader(
+    static_reader = IS._build_single_time_series_window_reader(
         data; parameters = parameters, name = "v")
     @test_throws ["series v", !contains("`features`")] IS.get_forecast_entry_index(
         static_reader, components["a"])
@@ -414,7 +415,11 @@ end
         horizon = Dates.Hour(12), interval = Dates.Hour(5), resolution = Dates.Hour(1),
     )
     reader =
-        IS.build_single_time_series_window_reader(data; parameters = parameters, name = "v")
+        IS._build_single_time_series_window_reader(
+            data;
+            parameters = parameters,
+            name = "v",
+        )
     @test IS.get_num_forecast_groups(reader) == 3
     # a shift, a shift, a jump, a shift, a rewind, a shift
     for k in (0, 1, 2, 9, 10, 3, 4)
@@ -438,7 +443,7 @@ end
         resolution = Dates.Hour(1),
     )
     for build in
-        (IS.build_single_time_series_window_reader, IS.build_forecast_window_reader)
+        (IS._build_single_time_series_window_reader, IS.build_forecast_window_reader)
         @test_throws IS.ConflictingInputsError build(
             data; parameters = parameters, name = "v")
     end
