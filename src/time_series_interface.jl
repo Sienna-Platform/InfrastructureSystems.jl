@@ -1202,6 +1202,7 @@ function _copy_time_series_same_kind!(
             check_time_series_owner(dst, md)
             # The key already carries the association id, so the copy is addressed
             # by it: no attribute re-resolution in the store to find the source row.
+            _count_catalog_change!(store)
             InfraStore.copy_time_series!(
                 store.inner,
                 get_association_id(md),

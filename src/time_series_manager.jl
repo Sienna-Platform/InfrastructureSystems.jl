@@ -41,6 +41,8 @@ end
 The [`Store`](@ref) holding this manager's time series arrays and their catalog.
 """
 get_data_store(mgr::TimeSeriesManager) = mgr.data_store
+get_time_series_change_count(mgr::TimeSeriesManager) =
+    get_time_series_change_count(get_data_store(mgr))
 
 # (owner_id::Int, owner_type::String, owner_category::InfraStore.OwnerCategory)
 # for the InfraStore binding. The owner is identified by its integer id.
@@ -249,6 +251,7 @@ function clear_time_series!(mgr::TimeSeriesManager, component::TimeSeriesOwners)
     owner_id, category = _infrastore_owner_id_category(component)
     # One owner-scoped clear (order-independent, so it is not blocked by the
     # core's SingleTimeSeries/DST removal guard).
+    _count_catalog_change!(get_data_store(mgr))
     InfraStore.clear!(
         get_data_store(mgr).inner;
         owner_id = owner_id,

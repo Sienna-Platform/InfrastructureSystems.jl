@@ -285,6 +285,7 @@ function add_time_series!(
     batch = InfraStore.AddBatch()
     _serialize_static!(batch, owner_id, owner_type, owner_category, get_name(ts), ts;
         features = _infrastore_features(features))
+    _count_catalog_change!(store)
     added = InfraStore.add_time_series_bulk!(store.inner, batch)
     # Inside a transaction the outermost commit writes the pending block whole;
     # flushing here would spill it one add at a time. Outside one, nothing else
@@ -321,6 +322,7 @@ function add_time_series!(
     batch = InfraStore.AddBatch()
     InfraStore.add_time_series!(batch, owner_id, owner_type, owner_category, obj;
         features = _infrastore_features(features))
+    _count_catalog_change!(store)
     added = try
         InfraStore.add_time_series_bulk!(store.inner, batch)
     catch e
@@ -514,7 +516,11 @@ function deserialize_arrays(file_path::AbstractString)
 end
 
 """Remove all time series (data + metadata) from the store."""
-clear_time_series!(store::Store) = InfraStore.clear!(store.inner)
+function clear_time_series!(store::Store)
+    _count_catalog_change!(store)
+    InfraStore.clear!(store.inner)
+    return
+end
 
 """
 Reclaim the space that removed time series left behind, returning an
@@ -547,6 +553,7 @@ function infrastore_remove_time_series!(
     # transaction. Checking here first would be a race — an id survives a
     # reassignment, so a row confirmed by one call can move before the next one
     # deletes it, and the removal would retire the new owner's series.
+    _count_catalog_change!(store)
     try
         InfraStore.remove_by_ids!(
             store.inner, [Int64(get_association_id(key))];
@@ -633,6 +640,7 @@ function infrastore_add_time_series!(
         time_series;
         features = features,
     )
+    _count_catalog_change!(mgr.data_store)
     added = try
         InfraStore.add_time_series_bulk!(mgr.data_store.inner, batch)
     catch e
@@ -2933,6 +2941,7 @@ function _infrastore_remove_by_filter!(
 )
     !isnothing(time_series_type) &&
         _check_interval_supported(time_series_type, interval)
+    _count_catalog_change!(store)
     remove =
         t -> InfraStore.remove_by_filter!(
             store.inner;
@@ -2979,6 +2988,7 @@ function infrastore_transform_single_time_series!(
     resolution::Union{Nothing, Dates.Period} = nothing,
     dry_run::Bool = false,
 )
+    dry_run || _count_catalog_change!(store)
     return try
         InfraStore.transform_single_time_series!(
             store.inner,

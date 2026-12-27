@@ -56,13 +56,30 @@ own its `deepcopy`/`isempty`/serialization semantics; the operations live in `in
 writable copy of a deserialized one, a `deepcopy`): the `.h5` path, whose files are deleted
 when the store is closed or its handle is finalized, which Julia also does at exit. A store
 opened from a caller's path has no `scratch_path`, and IS never deletes it.
+
+`change_count` backs [`get_time_series_change_count`](@ref). It is not serialized.
 """
 mutable struct Store
     inner::InfraStore.Store
     scratch_path::Union{Nothing, String}
+    change_count::Int
 end
 
-Store(inner::InfraStore.Store) = Store(inner, nothing)
+Store(inner::InfraStore.Store) = Store(inner, nothing, 0)
+
+"""
+The number of changes to the time series catalog of `store` since this handle was created.
+It increases with each add, removal, copy, transform, import, rollback and owner id change.
+Two equal values from one handle mean that the catalog did not change between them. A change
+that fails or is rolled back can also increase it.
+"""
+get_time_series_change_count(store::Store) = store.change_count
+
+# Call this before each InfraStore call that changes the time series catalog.
+function _count_catalog_change!(store::Store)
+    store.change_count += 1
+    return
+end
 
 # A fresh absolute `<directory>/<uuid>_time_series.h5` path, so cleanup still finds the
 # files after a `cd`; `directory` defaults to `tempdir()`.

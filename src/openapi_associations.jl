@@ -118,8 +118,10 @@ Bulk-ingest a JSON array of time-series association OpenAPI rows into the store'
 rows inserted. Each row must name an array the store already holds and keeps the
 `association_id` the document recorded, so existing document references stay valid.
 """
-import_time_series_association_rows!(store::Store, json::AbstractString) =
-    InfraStore.import_time_series_associations_openapi!(store.inner, json)
+function import_time_series_association_rows!(store::Store, json::AbstractString)
+    _count_catalog_change!(store)
+    return InfraStore.import_time_series_associations_openapi!(store.inner, json)
+end
 
 import_time_series_association_rows!(data::SystemData, json::AbstractString) =
     import_time_series_association_rows!(get_data_store(data), json)

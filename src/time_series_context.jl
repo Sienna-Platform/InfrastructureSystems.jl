@@ -121,6 +121,8 @@ the caller needs to see.
 function discard!(context::TimeSeriesContext)
     context.closed = true
     context.transactional || return
+    # A rollback changes the catalog that a read inside the transaction saw.
+    _count_catalog_change!(get_data_store(context.mgr))
     try
         InfraStore.rollback_transaction!(get_data_store(context.mgr).inner)
     catch e
