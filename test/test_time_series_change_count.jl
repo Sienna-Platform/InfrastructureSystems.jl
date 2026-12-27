@@ -47,12 +47,14 @@ function _import_rows!(f)
 end
 
 function _rolled_back!(f)
+    during = Ref(0)
     @test_throws ErrorException IS.time_series_transaction(f.data) do txn
         IS.add_time_series!(txn, f.b, _counted_single("s"))
-        during = IS.get_time_series_change_count(f.data)
-        @test during > 0
+        during[] = IS.get_time_series_change_count(f.data)
         error("roll back")
     end
+    # A read inside the transaction saw rows that are gone now.
+    @test IS.get_time_series_change_count(f.data) > during[]
     return
 end
 
@@ -73,9 +75,12 @@ const _CATALOG_CHANGES = [
         f -> IS.remove_time_series!(f.data, IS.SingleTimeSeries, f.a, "s"),
     "remove by key" => f -> IS.remove_time_series!(f.data, f.a, f.key),
     "remove by type" => f -> IS.remove_time_series!(f.data, IS.SingleTimeSeries),
+    # The removal that `delete_existing` does also counts, so it is off.
     "transform" =>
         f -> IS.transform_single_time_series!(
-            f.data, IS.DeterministicSingleTimeSeries, Dates.Hour(24), Dates.Hour(24)),
+            f.data, IS.DeterministicSingleTimeSeries, Dates.Hour(24),
+            Dates.Hour(24);
+            delete_existing = false),
     "copy" => f -> IS.copy_time_series!(f.b, f.a),
     "new component id" => f -> IS.assign_new_id!(f.data, f.a),
     "remove a component" => f -> IS.remove_component!(f.data, f.a),
