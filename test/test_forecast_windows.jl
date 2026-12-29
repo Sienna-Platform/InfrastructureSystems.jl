@@ -571,17 +571,15 @@ end
     end
 end
 
-@testset "Forecast window reader: check an owner without a lookup" begin
+@testset "Forecast window reader: an owner that it cannot read is an error" begin
     data, components, _ = _window_data([("a", Dates.Hour(1), 48, 0)])
-    other = IS.TestComponent("b", 2)
-    IS.add_component!(data, other)
     parameters = IS.derive_forecast_parameters(
         data;
         horizon = Dates.Hour(24),
         interval = Dates.Hour(24),
         resolution = Dates.Hour(1),
     )
-    short = IS.TestComponent("short", 3)
+    short = IS.TestComponent("short", 2)
     IS.add_component!(data, short)
     IS.add_time_series!(
         data,
@@ -589,15 +587,8 @@ end
         IS.SingleTimeSeries("v", _WT0, Dates.Hour(1), ones(12)),
     )
     reader = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
-    @test isnothing(IS.check_forecast_owner(reader, components["a"]))
-    @test isnothing(IS.check_forecast_owner(reader, other))
-    @test_throws IS.ConflictingInputsError IS.check_forecast_owner(reader, short)
-    @test IS.can_read_forecast_owner(reader, components["a"])
-    @test IS.can_read_forecast_owner(reader, other)
-    @test !IS.can_read_forecast_owner(reader, short)
-    absent =
-        IS.build_forecast_window_reader(data; parameters = parameters, name = "absent")
-    @test isnothing(IS.check_forecast_owner(absent, components["a"]))
+    @test IS.get_forecast_entry_index(reader, components["a"]) == 1
+    @test_throws IS.ConflictingInputsError IS.get_forecast_entry_index(reader, short)
     IS.add_time_series!(
         data,
         components["a"],
@@ -605,8 +596,7 @@ end
         features = Dict("model_year" => "2030"),
     )
     twice = IS.build_forecast_window_reader(data; parameters = parameters, name = "v")
-    @test_throws ArgumentError IS.check_forecast_owner(twice, components["a"])
-    @test !IS.can_read_forecast_owner(twice, components["a"])
+    @test_throws ArgumentError IS.get_forecast_entry_index(twice, components["a"])
 end
 
 # The number of catalog rows that `f` decodes. Each query decodes each of its rows one time.

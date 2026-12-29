@@ -16,7 +16,6 @@ function assign_new_id_internal!(
         # Rewrites the owner id on every association row; refuse it in read-only mode
         # like every other store mutation instead of leaking the store's own error.
         _throw_if_read_only(mgr)
-        _count_catalog_change!(get_data_store(mgr))
         InfraStore.replace_owner!(
             get_data_store(mgr).inner,
             old_id,

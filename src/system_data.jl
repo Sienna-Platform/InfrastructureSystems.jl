@@ -1506,8 +1506,6 @@ get_num_components_with_supplemental_attributes(data::SystemData) =
 
 get_num_time_series(data::SystemData) =
     InfraStore.num_distinct_arrays(get_data_store(data).inner)
-get_time_series_change_count(data::SystemData) =
-    get_time_series_change_count(data.time_series_manager)
 
 function get_time_series_counts(data::SystemData)
     c = InfraStore.time_series_counts(get_data_store(data).inner)
