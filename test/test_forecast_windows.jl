@@ -599,6 +599,22 @@ end
     @test_throws ArgumentError IS.get_forecast_entry_index(twice, components["a"])
 end
 
+@testset "A horizon that is not a multiple of the resolution is rejected" begin
+    data, _, _ = _window_data([("a", Dates.Hour(1), 48, 0)])
+    parameters = IS.ForecastParameters(;
+        horizon = Dates.Minute(90),
+        initial_timestamp = _WT0,
+        interval = Dates.Hour(1),
+        count = 3,
+        resolution = Dates.Hour(1),
+    )
+    for build in
+        (IS._build_single_time_series_window_reader, IS.build_forecast_window_reader)
+        @test_throws ["horizon", "multiple"] build(
+            data; parameters = parameters, name = "v")
+    end
+end
+
 # The number of catalog rows that `f` decodes. Each query decodes each of its rows one time.
 function _decoded_catalog_rows(f)
     row_type = typeof(IS.InfraStore.JSON.parse("{}"))

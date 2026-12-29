@@ -198,9 +198,12 @@ function _window_reader_from_rows(
     group_members = Vector{Int}[]
     static_readers = InfraStore.StaticReader[]
     groups = _WindowGroup[]
-    horizon_steps = div(parameters.horizon, parameters.resolution)
     # A static reader needs one grid. Series of one grid are covered or not together.
     for (initial_timestamp, len) in grids
+        # Not above the loop: a reader with no grid accepts a horizon that `_window_steps`
+        # rejects.
+        horizon_steps =
+            _window_steps("horizon", parameters.horizon, parameters.resolution)
         reader = InfraStore.build_static_reader(
             store.inner;
             owner_category = InfraStore.Component,
