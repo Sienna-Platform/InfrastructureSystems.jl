@@ -613,6 +613,30 @@ end
         @test_throws ["horizon", "multiple"] build(
             data; parameters = parameters, name = "v")
     end
+    # No static series covers the windows.
+    stored = IS.SystemData(; time_series_in_memory = true)
+    component = IS.TestComponent("a", 1)
+    IS.add_component!(stored, component)
+    windows = Dict(_WT0 + Dates.Hour(k) => ones(24) for k in 0:2)
+    IS.add_time_series!(stored, component, IS.Deterministic("v", windows, Dates.Hour(1)))
+    @test_throws ["horizon", "multiple"] IS.build_forecast_window_reader(
+        stored; parameters = parameters, name = "v")
+end
+
+@testset "A zero interval is rejected if the grid has more than one window" begin
+    data, _, _ = _window_data([("a", Dates.Hour(1), 48, 0)])
+    grid(count) = IS.ForecastParameters(;
+        horizon = Dates.Hour(24),
+        initial_timestamp = _WT0,
+        interval = Dates.Hour(0),
+        count = count,
+        resolution = Dates.Hour(1),
+    )
+    for build in
+        (IS._build_single_time_series_window_reader, IS.build_forecast_window_reader)
+        @test_throws ["interval", "count"] build(data; parameters = grid(2), name = "v")
+        @test length(build(data; parameters = grid(1), name = "v")) == 1
+    end
 end
 
 # The number of catalog rows that `f` decodes. Each query decodes each of its rows one time.

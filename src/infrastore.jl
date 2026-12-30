@@ -1685,6 +1685,8 @@ $(TYPEDSIGNATURES)
 The number of deduplicated window slots — the count of physical `.h5` reads
 [`read_forecast_window!`](@ref) performs per timestamp. Entries that share a
 forecast array collapse to one slot, so this is `≤ length(get_forecast_reader_entries(reader))`.
+A reader built with `native_only = true` also reads the slots of the forecasts that it skips,
+so its count can be larger.
 """
 get_num_forecast_slots(reader::ForecastReader) =
     InfraStore.forecast_num_slots(reader.inner)

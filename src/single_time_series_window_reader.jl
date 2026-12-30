@@ -146,8 +146,12 @@ Build a [`SingleTimeSeriesWindowReader`](@ref) over the `SingleTimeSeries` that 
 own with `name` at the resolution of `parameters`. A series that does not cover every
 window has no entry. A lookup of its owner is an error.
 
-Throws `ConflictingInputsError` if the reader has entries and a nonzero interval is not a
-positive whole multiple of the resolution.
+Throws `ConflictingInputsError` in these conditions:
+
+  - The horizon is not a positive whole multiple of the resolution.
+  - The interval is zero and the window count is larger than 1.
+  - The reader has entries and a nonzero interval is not a positive whole multiple of the
+    resolution.
 """
 function _build_single_time_series_window_reader(
     data::SystemData;
@@ -173,6 +177,14 @@ function _window_reader_from_rows(
     parameters::ForecastParameters,
     name,
 )
+    horizon_steps = _window_steps("horizon", parameters.horizon, parameters.resolution)
+    if iszero(parameters.interval) && parameters.count > 1
+        throw(
+            ConflictingInputsError(
+                "a zero interval is valid only if the window count is 1: $parameters",
+            ),
+        )
+    end
     store = get_data_store(data)
     id_to_owner = _make_id_to_owner(data)
     covered = Dict{Int64, eltype(rows)}()
@@ -200,10 +212,6 @@ function _window_reader_from_rows(
     groups = _WindowGroup[]
     # A static reader needs one grid. Series of one grid are covered or not together.
     for (initial_timestamp, len) in grids
-        # Not above the loop: a reader with no grid accepts a horizon that `_window_steps`
-        # rejects.
-        horizon_steps =
-            _window_steps("horizon", parameters.horizon, parameters.resolution)
         reader = InfraStore.build_static_reader(
             store.inner;
             owner_category = InfraStore.Component,
@@ -418,6 +426,9 @@ Throws `ConflictingInputsError` if a selected stored forecast is not on the grid
 `parameters`. The first timestamp and the interval must be equal. The horizon of the forecast
 can be larger, but not shorter. A grid with one window accepts a zero interval. The build does
 not check the window count: a read after the last stored window throws.
+
+Also throws `ConflictingInputsError` if the horizon is not a positive whole multiple of the
+resolution, or if the interval is zero and the window count is larger than 1.
 
 [`get_forecast_entry_index`](@ref) throws `ConflictingInputsError` for these owners:
 
