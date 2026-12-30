@@ -70,9 +70,17 @@ function validate_fields(
     components::Components,
     ist_struct::T,
 ) where {T <: InfrastructureSystemsType}
-    type_name = string(nameof(T))
-    struct_descriptor = get_config_descriptor(components.validation_descriptors, type_name)
-    isnothing(struct_descriptor) && return true
+    if !haskey(components.type_descriptors, T)
+        descriptor =
+            get_config_descriptor(components.validation_descriptors, string(nameof(T)))
+        isnothing(descriptor) && return true
+        # Reversed: the first descriptor of a name wins, as in `get_field_descriptor`.
+        fields = Dict{Symbol, Any}(
+            Symbol(f["name"]) => f for f in Iterators.reverse(descriptor["fields"])
+        )
+        components.type_descriptors[T] = (descriptor, fields)
+    end
+    struct_descriptor, field_descriptors = components.type_descriptors[T]
     is_valid = true
 
     for (field_name, fieldtype) in zip(fieldnames(T), fieldtypes(T))
@@ -87,7 +95,10 @@ function validate_fields(
                 is_valid = false
             end
         else
-            field_descriptor = get_field_descriptor(struct_descriptor, string(field_name))
+            # A field without a descriptor gets the warning of the lookup each time.
+            field_descriptor = get(field_descriptors, field_name) do
+                return get_field_descriptor(struct_descriptor, string(field_name))
+            end
             if isnothing(field_descriptor) || !haskey(field_descriptor, "valid_range")
                 continue
             end

@@ -172,14 +172,6 @@ end
     @test IS.get_time_series_resolutions(sys) == [Dates.Month(1)]
     @test IS.get_time_series_resolutions(sys; time_series_type = IS.Deterministic) ==
           [Dates.Month(1)]
-
-    cache = IS.ForecastCache(IS.Deterministic, component, "month_fc"; start_time = t2)
-    @test length(cache) == 2
-    @test TimeSeries.values(IS.get_next_time_series_array!(cache)) ==
-          fill(2.0, horizon_count)
-    @test TimeSeries.values(IS.get_next_time_series_array!(cache)) ==
-          fill(3.0, horizon_count)
-    @test isnothing(IS.get_next_time(cache))
 end
 
 @testset "Test calendar-resolution static series slicing" begin
@@ -223,20 +215,6 @@ end
         IS.SingleTimeSeries("hourly", _T0, Dates.Hour(1), collect(1.0:24)),
     )
     @test IS.get_time_series_resolutions(sys) == [Dates.Hour(1), Dates.Month(1)]
-
-    cache = IS.StaticTimeSeriesCache(
-        IS.SingleTimeSeries,
-        component,
-        "monthly";
-        start_time = _T0 + Dates.Month(2),
-        cache_size_bytes = 5 * sizeof(Float64),
-    )
-    @test length(cache) == 22
-    vals = Float64[]
-    for ta in cache
-        append!(vals, TimeSeries.values(ta))
-    end
-    @test vals == collect(3.0:24)
 end
 
 @testset "Test single-window forecast rejects a misaligned start_time" begin

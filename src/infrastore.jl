@@ -1536,6 +1536,13 @@ struct ForecastReaderEntry
 end
 
 """
+A reader that gives one forecast window for each owner at a timestamp. The subtypes are
+[`ForecastReader`](@ref), [`SingleTimeSeriesWindowReader`](@ref) and
+[`ForecastWindowReader`](@ref). A returned window is valid until the next read.
+"""
+abstract type AbstractForecastReader end
+
+"""
 A timestamp-oriented reader over every forecast matching a build filter. Drive it
 with [`read_forecast_window!`](@ref), then pull each entry's window with
 [`get_forecast_window`](@ref) — or, to sweep every entry, take whole groups with
@@ -1551,7 +1558,7 @@ Entries are grouped at build by what their windows decode to — the stored dtyp
 the window's rank, and the element type — so every window in one group has the
 same concrete type. See [`get_num_forecast_groups`](@ref).
 """
-mutable struct ForecastReader{T <: Forecast}
+mutable struct ForecastReader{T <: Forecast} <: AbstractForecastReader
     inner::InfraStore.ForecastReader
     store::Store
     entries::Vector{ForecastReaderEntry}
@@ -1571,6 +1578,10 @@ mutable struct ForecastReader{T <: Forecast}
     "Whether undecoded windows are `PermutedDimsArray`s over the stored values; see `build_forecast_reader`."
     lazy::Bool
     has_read::Bool
+    "The timestamp of the most recent read; a read at the same timestamp is skipped."
+    read_timestamp::Dates.DateTime
+    "Each owner's entry index, by owner id; built on the first lookup."
+    owner_entries::Dict{Int, Int}
 end
 
 # The metadata row behind each of a reader's entries, in entry order — ONE core
@@ -1594,13 +1605,14 @@ function infrastore_build_forecast_reader(
     features::Union{Nothing, Dict} = nothing,
     interval::Union{Nothing, Dates.Period} = nothing,
     lazy::Bool = false,
+    native_only::Bool = false,
+    read_metadata = _infrastore_reader_metadata,
 ) where {T <: Forecast}
     inner = InfraStore.build_forecast_reader(store.inner, _tss_forecast_type(T);
         resolution = resolution, name = name, features = features, interval = interval)
     tss_entries = InfraStore.forecast_entries(inner)
-    metas = _infrastore_reader_metadata(store, Int64[e.id for e in tss_entries])
-    n = length(tss_entries)
-    entries = Vector{ForecastReaderEntry}(undef, n)
+    metas = read_metadata(store, Int64[e.id for e in tss_entries])
+    entries = ForecastReaderEntry[]
     # A window's decoded type is fixed by the stored dtype, the window's rank and
     # the element type, so entries agreeing on all three decode to one concrete type.
     group_of = Dict{Tuple{DataType, Int, Union{Nothing, String}}, Int}()
@@ -1610,7 +1622,9 @@ function infrastore_build_forecast_reader(
     group_window_index = Vector{Int}[]
     # Entries sharing a slot share one window. Resolve that here, not on each read.
     window_of = Dict{Tuple{Int, Int}, Int}()
-    for (i, (e, fmeta)) in enumerate(zip(tss_entries, metas))
+    for (index, (e, fmeta)) in enumerate(zip(tss_entries, metas))
+        # A `Deterministic` build also gives the `DeterministicSingleTimeSeries` rows.
+        native_only && nameof(fmeta.time_series_type) != :Deterministic && continue
         owner = id_to_owner(Int(fmeta.owner_id), fmeta.owner_category)
         g = get!(group_of, (e.dtype, length(e.window_shape), fmeta.element_type)) do
             push!(group_element_types, fmeta.element_type)
@@ -1619,20 +1633,24 @@ function infrastore_build_forecast_reader(
             push!(group_window_index, Int[])
             length(group_members)
         end
-        push!(group_members[g], i)
+        push!(group_members[g], length(entries) + 1)
         w = get!(window_of, (g, e.slot)) do
-            push!(group_slot_firsts[g], i)
+            # An index of the InfraStore reader, which also counts the skipped rows.
+            push!(group_slot_firsts[g], index)
             length(group_slot_firsts[g])
         end
         push!(group_window_index[g], w)
         # `e.slot` is 0-based in the InfraStore store; carry it 1-based for Julia.
-        entries[i] = ForecastReaderEntry(
-            owner, _key_from_row(fmeta), e.slot + 1, g, length(group_members[g]))
+        push!(
+            entries,
+            ForecastReaderEntry(
+                owner, _key_from_row(fmeta), e.slot + 1, g, length(group_members[g])),
+        )
     end
     group_windows = Vector{Any}(nothing, length(group_members))
     return ForecastReader{T}(
         inner, store, entries, group_element_types, group_members, group_slot_firsts,
-        group_window_index, group_windows, lazy, false,
+        group_window_index, group_windows, lazy, false, Dates.DateTime(0), Dict{Int, Int}(),
     )
 end
 
@@ -1653,9 +1671,22 @@ get_forecast_reader_entries(reader::ForecastReader) = reader.entries
 
 """
 $(TYPEDSIGNATURES)
+The index of `owner`'s entry in [`get_forecast_reader_entries`](@ref), for
+[`get_forecast_window`](@ref). Throws an `ArgumentError` if the reader holds no forecast
+of `owner`, or more than one (for example, forecasts that differ only in features).
+A [`SingleTimeSeriesWindowReader`](@ref) or a [`ForecastWindowReader`](@ref) throws
+`ConflictingInputsError` for an owner that it cannot read.
+"""
+get_forecast_entry_index(reader::AbstractForecastReader, owner::TimeSeriesOwners) =
+    _owner_entry_index(reader, owner)
+
+"""
+$(TYPEDSIGNATURES)
 The number of deduplicated window slots — the count of physical `.h5` reads
 [`read_forecast_window!`](@ref) performs per timestamp. Entries that share a
 forecast array collapse to one slot, so this is `≤ length(get_forecast_reader_entries(reader))`.
+A reader built with `native_only = true` also reads the slots of the forecasts that it skips,
+so its count can be larger.
 """
 get_num_forecast_slots(reader::ForecastReader) =
     InfraStore.forecast_num_slots(reader.inner)
@@ -1676,12 +1707,17 @@ $(TYPEDSIGNATURES)
 Read the forecast window at `timestamp` for every entry, performing one `.h5`
 read per unique slot. Follow with [`get_forecast_window`](@ref) per entry, or
 [`get_forecast_group_windows`](@ref) per group to sweep them all. Throws if
-`timestamp` is off the window timeline.
+`timestamp` is off the window timeline. Does nothing when the most recent read was at
+`timestamp`, so callers that share a reader may each read it before they use it.
 """
 function read_forecast_window!(reader::ForecastReader, timestamp::Dates.DateTime)
+    reader.has_read && reader.read_timestamp == timestamp && return reader
+    # A failed read empties the InfraStore reader. Forget the window first.
+    reader.has_read = false
     InfraStore.forecast_read!(reader.inner, timestamp)
     fill!(reader.group_windows, nothing)
     reader.has_read = true
+    reader.read_timestamp = timestamp
     return reader
 end
 
@@ -1859,6 +1895,10 @@ mutable struct StaticTimeSeriesReader
     "Whether undecoded group values are `PermutedDimsArray`s over the stored values; see `build_static_time_series_reader`."
     lazy::Bool
     has_read::Bool
+    "The timestamp of the most recent read; a read at the same timestamp is skipped."
+    read_timestamp::Dates.DateTime
+    "Each owner's entry index, by owner id; built on the first lookup."
+    owner_entries::Dict{Int, Int}
 end
 
 # Build a reader from the store. `id_to_owner(owner_id::Int, category)` resolves
@@ -1909,7 +1949,7 @@ function infrastore_build_static_time_series_reader(
     values = Vector{Any}(nothing, length(groups))
     return StaticTimeSeriesReader(
         inner, store, entries, element_types, group_element_types, group_ranges,
-        values, lazy, false,
+        values, lazy, false, Dates.DateTime(0), Dict{Int, Int}(),
     )
 end
 
@@ -1953,6 +1993,56 @@ get_static_time_series_reader_entries(reader::StaticTimeSeriesReader) = reader.e
 
 """
 $(TYPEDSIGNATURES)
+The index of `owner`'s entry in [`get_static_time_series_reader_entries`](@ref), for
+[`get_static_time_series_value`](@ref). Throws an `ArgumentError` if the reader holds no
+series of `owner`, or more than one (for example, series that differ only in features).
+"""
+get_static_time_series_entry_index(
+    reader::StaticTimeSeriesReader,
+    owner::TimeSeriesOwners,
+) =
+    _owner_entry_index(reader, owner)
+
+# An owner with more than one entry maps to this, so a lookup can name the ambiguity.
+const _AMBIGUOUS_OWNER_ENTRY = 0
+
+function _owner_entries(reader::Union{AbstractForecastReader, StaticTimeSeriesReader})
+    index = reader.owner_entries
+    if isempty(index) && !isempty(reader.entries)
+        for (i, entry) in enumerate(reader.entries)
+            id = get_id(entry.owner)
+            if haskey(index, id)
+                index[id] = _AMBIGUOUS_OWNER_ENTRY
+            else
+                index[id] = i
+            end
+        end
+    end
+    return index
+end
+
+function _owner_entry_index(
+    reader::Union{AbstractForecastReader, StaticTimeSeriesReader},
+    owner::TimeSeriesOwners,
+)
+    i = get(_owner_entries(reader), get_id(owner), nothing)
+    i == _AMBIGUOUS_OWNER_ENTRY &&
+        throw(ArgumentError(_ambiguous_owner_message(reader, owner)))
+    # Ids are not unique across systems, so the entry must hold this very owner.
+    (isnothing(i) || reader.entries[i].owner !== owner) && throw(
+        ArgumentError(
+            "$(nameof(typeof(reader))) has no time series of $(summary(owner))",
+        ),
+    )
+    return i
+end
+
+_ambiguous_owner_message(reader, owner) =
+    "$(nameof(typeof(reader))) holds more than one time series of " *
+    "$(summary(owner)); build the reader with `features` to select one"
+
+"""
+$(TYPEDSIGNATURES)
 The number of columnar groups — the count of physical `.h5` reads
 [`read_static_time_series_values!`](@ref) performs per timestamp. Series with
 the same element type collapse into one group, so this is
@@ -1968,15 +2058,20 @@ $(TYPEDSIGNATURES)
 Read the value of every entry at `timestamp`, performing one `.h5` read per
 columnar group. Follow with [`get_static_time_series_value`](@ref) per entry, or
 [`get_static_time_series_group_values`](@ref) per group to sweep them all.
-Throws if `timestamp` is off the reader's grid.
+Throws if `timestamp` is off the reader's grid. Does nothing when the most recent read
+was at `timestamp`.
 """
 function read_static_time_series_values!(
     reader::StaticTimeSeriesReader,
     timestamp::Dates.DateTime,
 )
+    reader.has_read && reader.read_timestamp == timestamp && return reader
+    # A failed read empties the InfraStore reader. Forget the values first.
+    reader.has_read = false
     InfraStore.static_read!(reader.inner, timestamp)
     fill!(reader.values, nothing)
     reader.has_read = true
+    reader.read_timestamp = timestamp
     return reader
 end
 
@@ -2705,6 +2800,9 @@ function infrastore_get_time_series_counts_by_type(store::Store)
     return [OrderedDict("type" => k, "count" => v) for (k, v) in sort!(OrderedDict(counts))]
 end
 
+_canonical_resolution(::Nothing) = nothing
+_canonical_resolution(resolution::Dates.Period) = Dates.canonicalize(resolution)
+
 # Static-time-series summary DataFrame. The core groups the rows; we shape them here.
 function infrastore_static_summary_table(store::Store)
     rows = InfraStore.static_summary(store.inner)
@@ -2714,7 +2812,8 @@ function infrastore_static_summary_table(store::Store)
         name = [r.name for r in rows],
         time_series_type = [string(nameof(r.time_series_type)) for r in rows],
         initial_timestamp = [r.initial_timestamp for r in rows],
-        resolution = [Dates.canonicalize(r.resolution) for r in rows],
+        # A `NonSequentialTimeSeries` has no resolution.
+        resolution = [_canonical_resolution(r.resolution) for r in rows],
         count = [r.count for r in rows],
         time_step_count = [r.time_step_count for r in rows],
     )

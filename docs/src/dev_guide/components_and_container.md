@@ -97,7 +97,8 @@ system struct for these reasons:
 
 It is recommended that you perform redirection on methods that act on
 `SystemData` so that those methods don't show up in `Julia` help or in
-`methods` output. For example:
+`methods` output, unless the function is part of the container interface below. For
+example:
 
 ```julia
 get_time_series_resolution(sys::MySystem) =
@@ -111,3 +112,36 @@ don't have to duplicate docstrings and perform redirection. For example:
 ```julia
 import InfrastructureSystems: get_time_series
 ```
+
+## The container interface
+
+Packages that build on several system types, such as InfrastructureOptimizationModels,
+hold a system as an opaque `InfrastructureSystemsContainer` and call these
+InfrastructureSystems functions on it. A system type that wraps `SystemData` implements them
+as methods of the InfrastructureSystems functions, not as separate functions of the same
+name, so that callers reach the system's own methods through dispatch and never touch
+`sys.data`:
+
+```julia
+import InfrastructureSystems: get_forecast_summary_table
+
+get_forecast_summary_table(sys::MySystem) =
+    InfrastructureSystems.get_forecast_summary_table(sys.data)
+```
+
+Components:
+
+  - `get_components(T, sys; subsystem_name = nothing)`: the components of type `T`,
+    restricted to the subsystem named `subsystem_name` when it is given.
+  - `get_component(sys, id)`: the component with the integer ID `id`.
+
+Time series:
+
+  - `get_forecast_summary_table(sys)`, `get_static_time_series_summary_table(sys)`
+  - `derive_forecast_parameters(sys; horizon, interval, resolution)`
+  - `build_forecast_reader(sys, T; resolution, name, features, interval, lazy, native_only)`
+    and `build_static_time_series_reader(sys; resolution, name, features, lazy)`
+  - `build_forecast_window_reader(sys; parameters, name, interval)`
+
+A system type that adds behavior to one of these puts it in its method, and every caller
+uses it with no change.

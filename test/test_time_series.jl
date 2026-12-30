@@ -6551,191 +6551,6 @@ end
     ) == IS.get_data(sts)
 end
 
-@testset "Test ForecastCache with multiple intervals" begin
-    params = setup_for_multi_interval_tests()
-    component = params.component
-    f_name = params.f_name
-    initial_time = params.initial_time
-    interval1 = params.interval1
-    interval2 = params.interval2
-    f1 = params.forecast1
-    f2 = params.forecast2
-
-    horizon_count = length(first(values(IS.get_data(f1))))
-
-    # Cache with interval1 returns interval1 data
-    cache1 = IS.ForecastCache(
-        IS.Deterministic,
-        component,
-        f_name;
-        start_time = initial_time,
-        horizon_count = horizon_count,
-        interval = interval1,
-    )
-    ta1 = IS.get_time_series_array!(cache1, initial_time)
-    expected_vals1 = IS.get_data(f1)[initial_time]
-    @test TimeSeries.values(ta1) == expected_vals1
-
-    # Cache with interval2 returns interval2 data
-    cache2 = IS.ForecastCache(
-        IS.Deterministic,
-        component,
-        f_name;
-        start_time = initial_time,
-        horizon_count = horizon_count,
-        interval = interval2,
-    )
-    ta2 = IS.get_time_series_array!(cache2, initial_time)
-    expected_vals2 = IS.get_data(f2)[initial_time]
-    @test TimeSeries.values(ta2) == expected_vals2
-
-    # Values from different intervals are different
-    @test expected_vals1 != expected_vals2
-
-    # Cache without interval throws on ambiguous data
-    @test_throws ArgumentError IS.ForecastCache(
-        IS.Deterministic,
-        component,
-        f_name;
-        start_time = initial_time,
-        horizon_count = horizon_count,
-    )
-
-    # make_time_series_cache with interval works
-    cache3 = IS.make_time_series_cache(
-        IS.Deterministic,
-        component,
-        f_name,
-        initial_time,
-        horizon_count;
-        interval = interval1,
-    )
-    ta3 = IS.get_time_series_array!(cache3, initial_time)
-    @test TimeSeries.values(ta3) == expected_vals1
-end
-
-@testset "Test ForecastCache with multiple resolutions" begin
-    params = setup_for_multi_resolution_tests()
-    component = params.component
-    f_name = params.f_name
-    initial_time = params.initial_time
-    resolution1 = params.resolution1
-    resolution2 = params.resolution2
-    f1 = params.forecast1
-    f2 = params.forecast2
-
-    horizon_count1 = length(first(values(IS.get_data(f1))))
-    horizon_count2 = length(first(values(IS.get_data(f2))))
-
-    # Cache with resolution1 returns resolution1 data
-    cache1 = IS.ForecastCache(
-        IS.Deterministic,
-        component,
-        f_name;
-        start_time = initial_time,
-        horizon_count = horizon_count1,
-        resolution = resolution1,
-    )
-    ta1 = IS.get_time_series_array!(cache1, initial_time)
-    expected_vals1 = IS.get_data(f1)[initial_time]
-    @test TimeSeries.values(ta1) == expected_vals1
-
-    # Cache with resolution2 returns resolution2 data
-    cache2 = IS.ForecastCache(
-        IS.Deterministic,
-        component,
-        f_name;
-        start_time = initial_time,
-        horizon_count = horizon_count2,
-        resolution = resolution2,
-    )
-    ta2 = IS.get_time_series_array!(cache2, initial_time)
-    expected_vals2 = IS.get_data(f2)[initial_time]
-    @test TimeSeries.values(ta2) == expected_vals2
-
-    # Values from different resolutions are different
-    @test expected_vals1 != expected_vals2
-
-    # Cache without resolution throws on ambiguous data
-    @test_throws ArgumentError IS.ForecastCache(
-        IS.Deterministic,
-        component,
-        f_name;
-        start_time = initial_time,
-        horizon_count = horizon_count1,
-    )
-
-    # make_time_series_cache with resolution works
-    cache3 = IS.make_time_series_cache(
-        IS.Deterministic,
-        component,
-        f_name,
-        initial_time,
-        horizon_count1;
-        resolution = resolution1,
-    )
-    ta3 = IS.get_time_series_array!(cache3, initial_time)
-    @test TimeSeries.values(ta3) == expected_vals1
-end
-
-@testset "Test StaticTimeSeriesCache with multiple resolutions" begin
-    params = setup_for_multi_resolution_tests()
-    component = params.component
-    sts_name = params.sts_name
-    initial_time = params.initial_time
-    resolution1 = params.resolution1
-    resolution2 = params.resolution2
-    sts1 = params.sts1
-    sts2 = params.sts2
-
-    # Cache with resolution1 returns resolution1 data
-    cache1 = IS.StaticTimeSeriesCache(
-        IS.SingleTimeSeries,
-        component,
-        sts_name;
-        start_time = initial_time,
-        resolution = resolution1,
-    )
-    ta1 = IS.get_time_series_array!(cache1, initial_time)
-    expected_vals1 = TimeSeries.values(IS.get_data(sts1))[1:1]
-    @test TimeSeries.values(ta1) == expected_vals1
-
-    # Cache with resolution2 returns resolution2 data
-    cache2 = IS.StaticTimeSeriesCache(
-        IS.SingleTimeSeries,
-        component,
-        sts_name;
-        start_time = initial_time,
-        resolution = resolution2,
-    )
-    ta2 = IS.get_time_series_array!(cache2, initial_time)
-    expected_vals2 = TimeSeries.values(IS.get_data(sts2))[1:1]
-    @test TimeSeries.values(ta2) == expected_vals2
-
-    # Values from different resolutions are different
-    @test expected_vals1 != expected_vals2
-
-    # Cache without resolution throws on ambiguous data
-    @test_throws ArgumentError IS.StaticTimeSeriesCache(
-        IS.SingleTimeSeries,
-        component,
-        sts_name;
-        start_time = initial_time,
-    )
-
-    # make_time_series_cache with resolution works
-    cache3 = IS.make_time_series_cache(
-        IS.SingleTimeSeries,
-        component,
-        sts_name,
-        initial_time,
-        1;
-        resolution = resolution1,
-    )
-    ta3 = IS.get_time_series_array!(cache3, initial_time)
-    @test TimeSeries.values(ta3) == expected_vals1
-end
-
 @testset "Test removals of time series with multiple resolutions" begin
     params = setup_for_multi_resolution_tests()
     for (ts_type, ts_name) in
@@ -7270,6 +7085,59 @@ function _create_reader_system(n)
     comps = [IS.TestComponent("c$i", 5) for i in 1:n]
     foreach(c -> IS.add_component!(sys, c), comps)
     return sys, comps
+end
+
+@testset "Test reader entry lookup by owner" begin
+    sys, comps = _create_reader_system(3)
+    t0, res = READER_T0, READER_RES
+    for (i, c) in enumerate(comps[1:2])
+        IS.add_time_series!(sys, c,
+            IS.Deterministic(;
+                data = SortedDict(t0 => [Float64(i), 0.0], t0 + res => [0.0, 0.0]),
+                name = "load", resolution = res))
+        IS.add_time_series!(sys, c,
+            IS.SingleTimeSeries(;
+                data = TimeSeries.TimeArray(
+                    range(t0; length = 3, step = res), fill(Float64(i), 3)),
+                name = "load"))
+    end
+    # Two forecasts of one owner that differ only in features.
+    for zone in ("a", "b")
+        IS.add_time_series!(sys, comps[2],
+            IS.Deterministic(;
+                data = SortedDict(t0 => [1.0, 2.0], t0 + res => [3.0, 4.0]),
+                name = "zonal", resolution = res); features = Dict("zone" => zone))
+    end
+
+    reader =
+        IS.build_forecast_reader(sys, IS.Deterministic; resolution = res, name = "load")
+    IS.read_forecast_window!(reader, t0)
+    for (i, c) in enumerate(comps[1:2])
+        index = IS.get_forecast_entry_index(reader, c)
+        @test IS.get_forecast_reader_entries(reader)[index].owner === c
+        @test IS.get_forecast_window(reader, index) == [Float64(i), 0.0]
+    end
+    @test_throws ArgumentError IS.get_forecast_entry_index(reader, comps[3])
+    # A repeated read is a no-op; a read at another timestamp still moves the reader.
+    first_index = IS.get_forecast_entry_index(reader, comps[1])
+    IS.read_forecast_window!(reader, t0)
+    @test IS.get_forecast_window(reader, first_index) == [1.0, 0.0]
+    IS.read_forecast_window!(reader, t0 + res)
+    @test IS.get_forecast_window(reader, first_index) == [0.0, 0.0]
+    IS.read_forecast_window!(reader, t0)
+    @test IS.get_forecast_window(reader, first_index) == [1.0, 0.0]
+
+    zonal =
+        IS.build_forecast_reader(sys, IS.Deterministic; resolution = res, name = "zonal")
+    @test_throws ArgumentError IS.get_forecast_entry_index(zonal, comps[2])
+
+    static = IS.build_static_time_series_reader(sys; resolution = res, name = "load")
+    IS.read_static_time_series_values!(static, t0)
+    for (i, c) in enumerate(comps[1:2])
+        index = IS.get_static_time_series_entry_index(static, c)
+        @test IS.get_static_time_series_value(static, index) == Float64(i)
+    end
+    @test_throws ArgumentError IS.get_static_time_series_entry_index(static, comps[3])
 end
 
 @testset "Test ForecastReader with shared forecasts" begin
@@ -8036,4 +7904,33 @@ end
             txn, other_component, make_ts("foreign"),
         )
     end
+end
+
+@testset "get_max_segments equals the widest step of each series" begin
+    sys, comps = _create_reader_system(2)
+    t0, res = READER_T0, READER_RES
+    step(n) = IS.PiecewiseStepData(collect(0.0:n), fill(1.0, n))
+    widest(steps) = maximum(s -> length(IS.get_x_coords(s)) - 1, steps)
+    static = [step(2), step(4), step(1)]
+    windows = SortedDict(t0 => [step(1), step(3)], t0 + res => [step(5), step(2)])
+    IS.add_time_series!(sys, comps[1],
+        IS.SingleTimeSeries(;
+            name = "static",
+            data = TimeSeries.TimeArray(collect(range(t0; step = res, length = 3)), static),
+        ))
+    IS.add_time_series!(sys, comps[2],
+        IS.Deterministic(; name = "forecast", resolution = res, data = windows))
+    md(c, name) = only(IS.list_time_series_metadata(c; name = name))
+    @test IS.get_max_segments(md(comps[1], "static")) == widest(static) == 4
+    @test IS.get_max_segments(md(comps[2], "forecast")) ==
+          widest(reduce(vcat, values(windows))) == 5
+    IS.add_time_series!(sys, comps[1],
+        IS.SingleTimeSeries(;
+            name = "scalar",
+            data = TimeSeries.TimeArray(
+                collect(range(t0; step = res, length = 3)),
+                ones(3),
+            ),
+        ))
+    @test_throws ArgumentError IS.get_max_segments(md(comps[1], "scalar"))
 end

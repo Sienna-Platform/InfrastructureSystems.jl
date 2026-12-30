@@ -273,7 +273,7 @@ their values at `start_time`.
 Per-timestep resolution issues one storage read per time-series-backed field
 (the function data plus each of `initial_input`/`input_at_zero` when
 TS-backed). Hot-loop consumers should resolve a window at a time through
-[`build_static_curves`](@ref) or a `TimeSeriesCache` rather than calling this
+[`build_static_curves`](@ref) or a time series reader rather than calling this
 per component per timestep.
 """
 build_static_curve(

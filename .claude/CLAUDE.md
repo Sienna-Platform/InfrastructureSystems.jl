@@ -110,7 +110,7 @@ Key interface functions:
   Non-TS-backed curves (and any `FuelCurve`) throw an `ArgumentError`, not a `MethodError`.
 - `build_static_curve(owner, curve, start_time)` — resolves a TS curve to its static
   counterpart for one timestep. Issues one storage read per TS-backed field; hot-loop
-  consumers should resolve through a `TimeSeriesCache` or batch reads.
+  consumers should resolve through a time series reader or batch reads.
 - `is_convex`/`is_concave`/`is_valid_data` throw `ArgumentError` for TS-backed curves —
   validate the resolved static curve per timestep instead.
 
